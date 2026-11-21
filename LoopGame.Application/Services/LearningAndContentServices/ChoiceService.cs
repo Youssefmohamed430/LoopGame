@@ -257,4 +257,12 @@ public class ChoiceService
 
         return Result.Success(choice.Adapt<ChoiceDto>());
     }
+
+    public async Task<Result<Object>> DeleteChoice(int choiceId)
+    {
+        var choice = await unitOfWork.GetRepository<Choice>()
+            .FindAsync(c => c.ChoiceId == choiceId);
+
+        return Result.Success(choice);
+    }
 }

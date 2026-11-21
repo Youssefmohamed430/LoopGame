@@ -33,6 +33,7 @@ public class PracticeController(IPracticeService _practiceService) : ControllerB
         int playerId, [FromBody] CodeSubmitRequestDto request)
         => await Handle(_practiceService.SubmitCode(playerId, request));
 
+
     private async Task<ActionResult<T>> Handle<T>(Task<Result<T>> operation)
     {
         var result = await operation;
