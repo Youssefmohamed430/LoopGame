@@ -1,3 +1,4 @@
+using LoopGame.Application.IServices.LearningAndContentServices;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -100,6 +101,8 @@ public static class DependencyInjection
                 settings.SecretKey,
                 config);
         });
+
+        
         //services.AddAuthentication(options =>
         //{
         //    options.DefaultAuthenticateScheme =
