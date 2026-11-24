@@ -63,6 +63,10 @@ public class StoryBeatConfiguration : IEntityTypeConfiguration<StoryBeat>
                .HasDefaultValue(false)
                .IsRequired();
 
+        builder.Property(b => b.IsAnchorBeat)
+               .HasDefaultValue(false)
+               .IsRequired();
+
         // CHECK: narrative beats must have sequence_order; consequence beats must not
         builder.HasCheckConstraint("CHK_Beat_SequenceOrder",
             "(beat_type = 'narrative' AND \"SequenceOrder\" IS NOT NULL) OR " +
@@ -71,6 +75,9 @@ public class StoryBeatConfiguration : IEntityTypeConfiguration<StoryBeat>
         // CHECK: AI-generated beats must belong to a specific player (never shared/null PlayerId)
         builder.HasCheckConstraint("CHK_Beat_AiOwnership",
             "\"IsAiGenerated\" = false OR \"PlayerId\" IS NOT NULL");
+
+        builder.HasCheckConstraint("CHK_Beat_AnchorDefinition",
+            "\"IsAnchorBeat\" = false OR (beat_type = 'narrative' AND \"HasChoices\" = true AND \"IsAiGenerated\" = false AND \"PlayerId\" IS NULL)");
 
         builder.HasOne(b => b.Shift)
                .WithMany(s => s.StoryBeats)

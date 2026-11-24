@@ -52,6 +52,12 @@ public static class DependencyInjection
                 UriKind.Absolute,
                 out _),
             "Invalid AI Narrative BaseUrl")
+        .Validate(x => x.ImmediateTimeoutSeconds > 0 && x.DeferredTimeoutSeconds > 0,
+            "AI narrative timeouts must be positive")
+        .Validate(x => x.MaxRequestSizeBytes > 0 && x.MaxResponseSizeBytes > 0,
+            "AI narrative size limits must be positive")
+        .Validate(x => !string.IsNullOrWhiteSpace(x.Provider) && x.Provider.Length <= 100,
+            "AI narrative provider must be configured")
         .ValidateOnStart();
 
         return services;

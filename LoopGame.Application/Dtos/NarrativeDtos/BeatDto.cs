@@ -19,6 +19,7 @@ public class BeatDto
     public bool      HasChoices     { get; set; } = false;
     public int?      PlayerId       { get; set; }
     public bool      IsAiGenerated  { get; set; } = false;
+    public bool      IsAnchorBeat   { get; set; } = false;
     public DateTime  CreatedAt      { get; set; } = DateTime.UtcNow;
     public List<ChoiceDto>? Choices { get; set; }   
 }

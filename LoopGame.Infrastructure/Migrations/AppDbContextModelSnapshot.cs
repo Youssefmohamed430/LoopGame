@@ -825,6 +825,9 @@ namespace LoopGame.Infrastructure.Migrations
                     b.Property<int>("BeatId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("SourcePlayerChoiceId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("InjectPosition")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -836,6 +839,10 @@ namespace LoopGame.Infrastructure.Migrations
                     b.HasIndex("BeatId")
                         .IsUnique()
                         .HasDatabaseName("IX_Consequence_Beat");
+
+                    b.HasIndex("SourcePlayerChoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_Consequence_SourcePlayerChoice");
 
                     b.ToTable("Consequence", "public", t =>
                         {
@@ -950,6 +957,11 @@ namespace LoopGame.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsAnchorBeat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int?>("PlayerId")
                         .HasColumnType("integer");
 
@@ -982,6 +994,8 @@ namespace LoopGame.Infrastructure.Migrations
                     b.ToTable("StoryBeat", "public", t =>
                         {
                             t.HasCheckConstraint("CHK_Beat_AiOwnership", "\"IsAiGenerated\" = false OR \"PlayerId\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CHK_Beat_AnchorDefinition", "\"IsAnchorBeat\" = false OR (beat_type = 'narrative' AND \"HasChoices\" = true AND \"IsAiGenerated\" = false AND \"PlayerId\" IS NULL)");
 
                             t.HasCheckConstraint("CHK_Beat_SequenceOrder", "(beat_type = 'narrative' AND \"SequenceOrder\" IS NOT NULL) OR (beat_type = 'consequence' AND \"SequenceOrder\" IS NULL)");
                         });
@@ -1897,6 +1911,11 @@ namespace LoopGame.Infrastructure.Migrations
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Narrative.Consequence", b =>
                 {
+                    b.HasOne("LoopGame.Domain.Entities.Player.PlayerChoice", "SourcePlayerChoice")
+                        .WithOne()
+                        .HasForeignKey("LoopGame.Domain.Entities.Narrative.Consequence", "SourcePlayerChoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("LoopGame.Domain.Entities.Narrative.StoryBeat", "Beat")
                         .WithOne("Consequence")
                         .HasForeignKey("LoopGame.Domain.Entities.Narrative.Consequence", "BeatId")
@@ -1904,6 +1923,8 @@ namespace LoopGame.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Beat");
+
+                    b.Navigation("SourcePlayerChoice");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Narrative.StoryBeat", b =>

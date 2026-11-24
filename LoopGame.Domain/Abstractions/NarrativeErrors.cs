@@ -6,6 +6,11 @@ namespace LoopGame.Domain.Abstractions;
 /// </summary>
 public static class NarrativeErrors
 {
+    public static readonly Error NotEligibleAnchor = new("Narrative.NotEligibleAnchor", "The selected beat is not an eligible dynamic anchor.");
+    public static readonly Error InvalidAnchorDefinition = new("Narrative.InvalidAnchorDefinition", "An anchor must be a manually authored narrative beat with choices.");
+    public static readonly Error NotEligibleConsequence = new("Narrative.NotEligibleConsequence", "Only an eligible debt or mistake choice can create a deferred consequence.");
+    public static readonly Error ConsequenceAlreadyLinked = new("Narrative.ConsequenceAlreadyLinked", "This choice already has a deferred consequence.");
+    public static readonly Error FallbackNotConfigured = new("Narrative.FallbackNotConfigured", "The curated fallback beat for this generation path is not configured.");
     // ── Shift errors ─────────────────────────────────────────────────────────
     public static readonly Error ShiftNotFound =
         new("Narrative.ShiftNotFound", "No shift exists with the given identifier.");

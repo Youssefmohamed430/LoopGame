@@ -24,5 +24,15 @@ public class ConsequenceConfiguration : IEntityTypeConfiguration<Consequence>
         builder.HasIndex(c => c.BeatId)
                .IsUnique()
                .HasDatabaseName("IX_Consequence_Beat");
+
+        builder.HasOne(c => c.SourcePlayerChoice)
+               .WithOne()
+               .HasForeignKey<Consequence>(c => c.SourcePlayerChoiceId)
+               .IsRequired(false)
+               .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(c => c.SourcePlayerChoiceId)
+               .IsUnique()
+               .HasDatabaseName("UQ_Consequence_SourcePlayerChoice");
     }
 }

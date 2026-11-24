@@ -14,6 +14,7 @@ public sealed class AiNarrativeMapper
         {
             PlayerId = playerId,
             ShiftId = shiftId,
+            IsAiGenerated = true,
             ContentJson = response.Beat.ContentJson,
             SenderName = response.Beat.SenderName,
             BeatType = response.Beat.BeatType,
@@ -35,6 +36,7 @@ public sealed class AiNarrativeMapper
             BeatId = beatId,
             ChoiceIndex = c.Index,
             ImmediateFeedback = c.ImmediateFeedback,
+            IsEvaluateable = false,
         }).ToList();
     }
 }

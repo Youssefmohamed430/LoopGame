@@ -2,6 +2,7 @@ using Amazon.Runtime.Internal;
 using LoopGame.Application.Dtos;
 using LoopGame.Application.IServices.SystemAndUtilityServices;
 using LoopGame.Extensions;
+using LoopGame.Application.Services.LearningAndContentServices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -13,8 +14,48 @@ namespace LoopGame.Controllers;
 [ApiController]
 [Authorize(Roles = "admin")]
 [Route("api/admin")]
-public class AdminController(IAdminService _adminService ) : ControllerBase
+public class AdminController(
+    IAdminService _adminService,
+    IUnitOfWork unitOfWork,
+    NarrativeGenerationMetrics narrativeMetrics) : ControllerBase
 {
+
+    [HttpGet("narrative-generation/metrics")]
+    public IActionResult GetNarrativeGenerationMetrics()
+    {
+        var (p50, p95) = narrativeMetrics.GetLatencyPercentiles();
+        return Ok(new
+        {
+            counts = narrativeMetrics.GetCounts(),
+            latencyMilliseconds = new { p50, p95 }
+        });
+    }
+
+    [HttpGet("narrative-generation/logs")]
+    public IActionResult GetNarrativeGenerationLogs([FromQuery] int limit = 50)
+    {
+        limit = Math.Clamp(limit, 1, 200);
+        var logs = unitOfWork.GetRepository<NarrativeGenerationLog>()
+            .FindAll(_ => true)
+            .OrderByDescending(log => log.CreatedAt)
+            .Take(limit)
+            .Select(log => new
+            {
+                log.Id,
+                log.ShiftId,
+                log.OperationType,
+                log.ModelName,
+                log.ResponseTimeMs,
+                log.ValidationPassed,
+                log.RepairAttempted,
+                log.RepairSucceeded,
+                log.UsedFallback,
+                log.FailureReason,
+                log.CreatedAt
+            })
+            .ToList();
+        return Ok(logs);
+    }
 
 
     [HttpPost("sheets/upload")]

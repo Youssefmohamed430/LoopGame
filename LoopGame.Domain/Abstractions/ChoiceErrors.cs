@@ -7,6 +7,7 @@ public static class ChoiceErrors
     public static readonly Error BeatNotFound         = new("Choice.BeatNotFound", "No story beat exists with this identifier.");
     public static readonly Error ShiftMismatch        = new("Choice.ShiftMismatch", "The player's current shift does not match the story beat shift.");
     public static readonly Error ChoiceNotFound       = new("Choice.ChoiceNotFound", "No choice exists with this identifier.");
+    public static readonly Error ChoiceNotSubmitted    = new("Choice.ChoiceNotSubmitted", "The player has not submitted this choice.");
     public static readonly Error EmptyChoicesList     = new("Choice.EmptyChoicesList", "The choice list cannot be empty.");
     public static readonly Error ExceedsMaxChoices    = new("Choice.ExceedsMaxChoices", "A story beat cannot have more than 4 choices.");
     public static readonly Error InvalidChoiceIndex   = new("Choice.InvalidChoiceIndex", "Choice index must be between 1 and 4.");

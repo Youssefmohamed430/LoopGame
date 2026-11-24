@@ -34,6 +34,7 @@ public class CreateStoryBeatDto
 
     /// <summary>True when this beat presents choices to the player.</summary>
     public bool    HasChoices    { get; set; } = false;
+    public bool IsAnchorBeat { get; set; } = false;
 
     // ── Consequence-beat extras ──────────────────────────────────────────────
 

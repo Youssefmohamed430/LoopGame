@@ -5,9 +5,23 @@ namespace LoopGame.Application.Services.LearningAndContentServices.AiGenerationP
 
 public class DeterministicNarrativeValidator
 {
-    public NarrativeValidationResult Validate(AiNarrativeGenerationResponse aiNarrativeGenerationResponse)
+    public NarrativeValidationResult Validate(
+        AiNarrativeGenerationResponse aiNarrativeGenerationResponse,
+        NarrativeTrigger? trigger = null)
     {
         var errors = new List<NarrativeValidationError>();
+
+        if (aiNarrativeGenerationResponse is null || aiNarrativeGenerationResponse.Beat is null)
+        {
+            errors.Add(new NarrativeValidationError { Code = "MissingBeat", Path = "beat", Message = "A beat is required." });
+            return new NarrativeValidationResult { Errors = errors };
+        }
+
+        if (aiNarrativeGenerationResponse.Beat.ContentJson is null)
+        {
+            errors.Add(new NarrativeValidationError { Code = "MissingContent", Path = "beat.contentJson", Message = "Beat content is required." });
+            return new NarrativeValidationResult { Errors = errors };
+        }
 
         // Validate the content of the narrative
         ValidateTheContent(aiNarrativeGenerationResponse, errors);
@@ -34,7 +48,17 @@ public class DeterministicNarrativeValidator
         //    }
         //}
 
-        ValidateExistingOfInjectPositionForNarrativeBeats(aiNarrativeGenerationResponse, errors);
+        ValidateInjectPosition(aiNarrativeGenerationResponse, errors);
+
+        ValidateDesktopEvent(aiNarrativeGenerationResponse, errors);
+
+        if (trigger == NarrativeTrigger.ImmediateBranch && aiNarrativeGenerationResponse.Beat.BeatType != BeatType.Narrative)
+            errors.Add(new NarrativeValidationError { Code = "InvalidTriggerBeatType", Path = "beat.beatType", Message = "Immediate branches must produce narrative beats." });
+        if (trigger == NarrativeTrigger.DeferredConsequence && aiNarrativeGenerationResponse.Beat.BeatType != BeatType.Consequence)
+            errors.Add(new NarrativeValidationError { Code = "InvalidTriggerBeatType", Path = "beat.beatType", Message = "Deferred generation must produce consequence beats." });
+        if (trigger == NarrativeTrigger.DeferredConsequence &&
+            aiNarrativeGenerationResponse.Choices?.Any(choice => choice.Tier is ChoiceTier.Debt or ChoiceTier.Mistake) != true)
+            errors.Add(new NarrativeValidationError { Code = "MissingDeferredChoice", Path = "choices", Message = "Deferred consequence beats require a Debt or Mistake follow-up choice." });
 
         if (errors.Count == 0)
         {
@@ -49,23 +73,18 @@ public class DeterministicNarrativeValidator
         };
     }
 
-    private static void ValidateExistingOfInjectPositionForNarrativeBeats(AiNarrativeGenerationResponse aiNarrativeGenerationResponse, List<NarrativeValidationError> errors)
+    private static void ValidateInjectPosition(AiNarrativeGenerationResponse aiNarrativeGenerationResponse, List<NarrativeValidationError> errors)
     {
-        if (aiNarrativeGenerationResponse.Beat.BeatType == BeatType.Narrative &&
-                    aiNarrativeGenerationResponse.InjectPosition == null)
+        if (aiNarrativeGenerationResponse.Beat.BeatType == BeatType.Consequence &&
+            aiNarrativeGenerationResponse.InjectPosition is not ("start" or "end"))
         {
-            errors.Add(new NarrativeValidationError { Code = "MissingInjectPosition", Path = "injectPosition", Message = "Inject position is required for narrative beats." });
+            errors.Add(new NarrativeValidationError { Code = "InvalidInjectPosition", Path = "injectPosition", Message = "Consequence beats require injectPosition 'start' or 'end'." });
         }
     }
 
     private static void ValidateBeatsAppEnum(AiNarrativeGenerationResponse aiNarrativeGenerationResponse, List<NarrativeValidationError> errors)
     {
-        if (aiNarrativeGenerationResponse.Beat.App != BeatApp.LoopCode ||
-                    aiNarrativeGenerationResponse.Beat.App != BeatApp.MailLoop ||
-                    aiNarrativeGenerationResponse.Beat.App != BeatApp.Notification ||
-                    aiNarrativeGenerationResponse.Beat.App != BeatApp.System ||
-                    aiNarrativeGenerationResponse.Beat.App != BeatApp.VideoCall ||
-                    aiNarrativeGenerationResponse.Beat.App != BeatApp.WhatsUpp)
+        if (!Enum.IsDefined(aiNarrativeGenerationResponse.Beat.App))
         {
             errors.Add(new NarrativeValidationError
             {
@@ -78,7 +97,7 @@ public class DeterministicNarrativeValidator
 
     private static void ValidateBeatsTypeEnum(AiNarrativeGenerationResponse aiNarrativeGenerationResponse, List<NarrativeValidationError> errors)
     {
-        if (aiNarrativeGenerationResponse.Beat.BeatType != BeatType.Narrative || aiNarrativeGenerationResponse.Beat.BeatType != BeatType.Consequence)
+        if (!Enum.IsDefined(aiNarrativeGenerationResponse.Beat.BeatType))
         {
             errors.Add(new NarrativeValidationError
             {
@@ -135,15 +154,18 @@ public class DeterministicNarrativeValidator
 
     private static void ValidateContentOfChoice(List<NarrativeValidationError> errors, int i, AiChoiceDto choice)
     {
-        if (string.IsNullOrWhiteSpace(choice.Text))
+        if (string.IsNullOrWhiteSpace(choice.Text) || choice.Text.Length > 500)
         {
             errors.Add(new NarrativeValidationError
             {
-                Code = "EmptyChoiceText",
+                Code = string.IsNullOrWhiteSpace(choice.Text) ? "EmptyChoiceText" : "ChoiceTextTooLong",
                 Path = $"choices[{i}].text",
-                Message = $"Choice at index {i} has empty text."
+                Message = $"Choice at index {i} must contain 1 to 500 characters."
             });
         }
+
+        if (choice.ImmediateFeedback?.Length > 500)
+            errors.Add(new NarrativeValidationError { Code = "FeedbackTooLong", Path = $"choices[{i}].immediateFeedback", Message = "Immediate feedback must be 500 characters or fewer." });
     }
 
     private static void ValidateTheIndex(List<NarrativeValidationError> errors, int i, AiChoiceDto choice, int expectedIndex)
@@ -161,10 +183,7 @@ public class DeterministicNarrativeValidator
 
     private static void ValidateTheTier(List<NarrativeValidationError> errors, int i, AiChoiceDto choice)
     {
-        if (choice.Tier != ChoiceTier.Acceptable ||
-                            choice.Tier != ChoiceTier.Ideal ||
-                            choice.Tier != ChoiceTier.Debt ||
-                            choice.Tier == ChoiceTier.Mistake)
+        if (!Enum.IsDefined(choice.Tier))
         {
             errors.Add(new NarrativeValidationError
             {
@@ -177,14 +196,37 @@ public class DeterministicNarrativeValidator
 
     private static void ValidateTheContent(AiNarrativeGenerationResponse aiNarrativeGenerationResponse, List<NarrativeValidationError> errors)
     {
-        if (string.IsNullOrWhiteSpace(aiNarrativeGenerationResponse.Beat.ContentJson.Text))
+        if (string.IsNullOrWhiteSpace(aiNarrativeGenerationResponse.Beat.ContentJson.Text) ||
+            aiNarrativeGenerationResponse.Beat.ContentJson.Text.Length > 4000)
         {
             errors.Add(new NarrativeValidationError
             {
-                Code = "EmptyNarrative",
-                Path = "narrative",
-                Message = "The narrative cannot be empty."
+                Code = string.IsNullOrWhiteSpace(aiNarrativeGenerationResponse.Beat.ContentJson.Text) ? "EmptyNarrative" : "NarrativeTooLong",
+                Path = "beat.contentJson.text",
+                Message = "Narrative text must contain 1 to 4000 characters."
             });
         }
+
+        if (aiNarrativeGenerationResponse.Beat.SenderName?.Length > 100)
+            errors.Add(new NarrativeValidationError { Code = "SenderNameTooLong", Path = "beat.senderName", Message = "Sender name must be 100 characters or fewer." });
+
+        if (aiNarrativeGenerationResponse.Beat.DelaySeconds is < 0 or > 60)
+            errors.Add(new NarrativeValidationError { Code = "InvalidDelay", Path = "beat.delaySeconds", Message = "Delay must be between 0 and 60 seconds." });
+    }
+
+    private static void ValidateDesktopEvent(AiNarrativeGenerationResponse response, List<NarrativeValidationError> errors)
+    {
+        var desktopEvent = response.Beat.DesktopEvent;
+        if (desktopEvent is null)
+            return;
+
+        if (string.IsNullOrWhiteSpace(desktopEvent.EventType) || desktopEvent.EventType.Length > 50)
+            errors.Add(new NarrativeValidationError { Code = "InvalidDesktopEventType", Path = "beat.desktopEvent.event_type", Message = "Desktop event type must contain 1 to 50 characters." });
+        if (desktopEvent.AppName?.Length > 50)
+            errors.Add(new NarrativeValidationError { Code = "InvalidDesktopEventApp", Path = "beat.desktopEvent.app_name", Message = "Desktop event app name must be 50 characters or fewer." });
+        if (desktopEvent.NotificationTitle?.Length > 120)
+            errors.Add(new NarrativeValidationError { Code = "InvalidNotificationTitle", Path = "beat.desktopEvent.notification_title", Message = "Notification title must be 120 characters or fewer." });
+        if (desktopEvent.Payload?.Count > 20)
+            errors.Add(new NarrativeValidationError { Code = "DesktopEventPayloadTooLarge", Path = "beat.desktopEvent.payload", Message = "Desktop event payload may contain at most 20 fields." });
     }
 }

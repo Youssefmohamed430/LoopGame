@@ -68,7 +68,7 @@ public class NarrativeController(
         if (!IsAuthorizedForPlayer(playerId))
             return Forbid();
 
-        return await Handle(_choice.SubmitChoice(choiceId, playerId));
+        return await Handle(_choice.SubmitChoice(choiceId, playerId, HttpContext.RequestAborted));
     }
 
     private bool IsAuthorizedForPlayer(int playerId)

@@ -2,6 +2,7 @@ namespace LoopGame.Domain.Abstractions;
 
     public interface IUnitOfWork
     {
+        bool HasActiveTransaction { get; }
         IBaseRepository<TEntity> GetRepository<TEntity>() where TEntity : class;
 
         Task<int> SaveAsync(CancellationToken ct = default);

@@ -4,6 +4,7 @@ public class UnitOfWork(AppDbContext _context) : IUnitOfWork, IDisposable
 {
     private readonly ConcurrentDictionary<string, object> _repositories = new();
     private IDbContextTransaction? _transaction;
+    public bool HasActiveTransaction => _transaction is not null;
 
     public IBaseRepository<TEntity> GetRepository<TEntity>() where TEntity : class
     {

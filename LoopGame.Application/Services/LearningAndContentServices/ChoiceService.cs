@@ -5,6 +5,11 @@ using LoopGame.Domain.Abstractions;
 using LoopGame.Domain.Constants;
 using LoopGame.Domain.Entities.Narrative;
 using LoopGame.Domain.Entities.Player;
+using LoopGame.Application.BackgroundJobs;
+using LoopGame.Application.Dtos.NarrativeDtos;
+using LoopGame.Application.Dtos.AiNarrative.Requests;
+using Hangfire;
+using Microsoft.Extensions.Logging;
 using Mapster;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +19,11 @@ using System.Threading.Tasks;
 namespace LoopGame.Application.Services.LearningAndContentServices;
 
 public class ChoiceService
-    (IUnitOfWork unitOfWork, IEventPublisher eventPublisher)
+    (IUnitOfWork unitOfWork,
+     IEventPublisher eventPublisher,
+     INarrativeRuntimeOrchestrator? narrativeRuntimeOrchestrator = null,
+     IBackgroundJobClient? backgroundJobs = null,
+     ILogger<ChoiceService>? logger = null)
     : IChoiceService
 {
     public async Task<Result<List<ChoiceDto>>> GetChoices(int beatId, int playerId)
@@ -186,7 +195,7 @@ public class ChoiceService
         return false;
     }
 
-    public async Task<Result<ChoiceDto>> SubmitChoice(int choiceid, int PlayerId)
+    public async Task<Result<ChoiceDto>> SubmitChoice(int choiceid, int PlayerId, CancellationToken cancellationToken = default)
     {
         if (choiceid <= 0 || PlayerId <= 0)
             return Result.Failure<ChoiceDto>(ChoiceErrors.InvalidId);
@@ -228,15 +237,11 @@ public class ChoiceService
         // Invariant 2: choices belonging to AI-generated beats never count toward assessment or gate progression.
         bool isEvaluateable = choice.IsEvaluateable && !choice.Beat.IsAiGenerated;
 
-        PlayerShiftProgress? playerProgress = null;
-        if (isEvaluateable)
-        {
-            playerProgress = await unitOfWork.GetRepository<PlayerShiftProgress>()
-                .FindAsync(p => p.PlayerId == PlayerId && p.ShiftId == player.CurrentShiftId.Value);
+        var playerProgress = await unitOfWork.GetRepository<PlayerShiftProgress>()
+            .FindAsync(p => p.PlayerId == PlayerId && p.ShiftId == player.CurrentShiftId.Value);
 
-            if (playerProgress == null)
-                return Result.Failure<ChoiceDto>(ChoiceErrors.ShiftProgressNotFound);
-        }
+        if (isEvaluateable && playerProgress == null)
+            return Result.Failure<ChoiceDto>(ChoiceErrors.ShiftProgressNotFound);
 
         if (choice.ConsequenceId.HasValue)
         {
@@ -274,7 +279,36 @@ public class ChoiceService
         if (isEvaluateable && playerProgress != null)
             playerProgress.GateAttempts++;
 
-        await unitOfWork.SaveAsync();
+        // Keep a bounded summary of the latest meaningful narrative action.
+        playerProgress?.UpdateSessionContext($"Player selected: {choice.ChoiceText}");
+
+        await unitOfWork.SaveAsync(cancellationToken);
+
+        // Schedule only identifiers and only after the player's submission is durable.
+        // This keeps deferred work independent of any player-controlled request body.
+        var isDynamicConsequenceCandidate =
+            (choice.Tier is ChoiceTier.Debt or ChoiceTier.Mistake) &&
+            !choice.ConsequenceId.HasValue && backgroundJobs is not null;
+        var hasTargetShift = isDynamicConsequenceCandidate && unitOfWork.GetRepository<Shift>().FindAll(shift =>
+                shift.ChapterNumber > choice.Beat.Shift.ChapterNumber ||
+                (shift.ChapterNumber == choice.Beat.Shift.ChapterNumber &&
+                 shift.ShiftNumber > choice.Beat.Shift.ShiftNumber))
+            .Any();
+        if (hasTargetShift)
+        {
+            try
+            {
+                backgroundJobs.Enqueue<GenerateDynamicConsequenceJob>(
+                    job => job.RunAsync(PlayerId, choice.ChoiceId, CancellationToken.None));
+            }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex,
+                    "Failed to enqueue narrative consequence for player {PlayerId}, choice {ChoiceId}",
+                    PlayerId,
+                    choice.ChoiceId);
+            }
+        }
 
         // ── Event telemetry (fire-and-forget, after persistence) ──
         if (isEvaluateable)
@@ -291,7 +325,32 @@ public class ChoiceService
                 })));
         }
 
-        return Result.Success(choice.Adapt<ChoiceDto>());
+        var choiceDto = choice.Adapt<ChoiceDto>();
+
+        if (choice.Beat.IsAnchorBeat && narrativeRuntimeOrchestrator is not null)
+        {
+            var branch = await narrativeRuntimeOrchestrator.GenerateAsync(
+                PlayerId,
+                choice.ChoiceId,
+                NarrativeTrigger.ImmediateBranch,
+                cancellationToken);
+            if (branch.IsSuccess)
+            {
+                var followUp = branch.Value.Beat.Adapt<BeatDto>();
+                followUp.Choices = branch.Value.Choices.Adapt<List<ChoiceDto>>();
+                choiceDto.FollowUpBeat = followUp;
+            }
+            else
+            {
+                logger?.LogWarning(
+                    "Immediate narrative branch unavailable for player {PlayerId}, choice {ChoiceId}; code {ErrorCode}",
+                    PlayerId,
+                    choice.ChoiceId,
+                    branch.Error.Code);
+            }
+        }
+
+        return Result.Success(choiceDto);
     }
 
     public async Task<Result<ChoiceDto>> UpdateChoice(int choiceid, UpdateChoiceDto choicedto)

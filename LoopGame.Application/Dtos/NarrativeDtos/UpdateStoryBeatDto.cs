@@ -27,6 +27,7 @@ public class UpdateStoryBeatDto
 
     public decimal? DelaySeconds  { get; set; }
     public bool?    HasChoices    { get; set; }
+    public bool?   IsAnchorBeat { get; set; }
 
     // ── Consequence-beat extras ──────────────────────────────────────────────
 

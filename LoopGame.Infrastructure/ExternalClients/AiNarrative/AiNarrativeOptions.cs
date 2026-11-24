@@ -6,6 +6,8 @@ public sealed class AiNarrativeOptions
 
     public required string BaseUrl { get; init; }
 
+    public string Provider { get; init; } = "default";
+
     public int ImmediateTimeoutSeconds { get; init; } = 8;
 
     public int DeferredTimeoutSeconds { get; init; } = 30;

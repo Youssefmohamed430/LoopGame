@@ -32,15 +32,16 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
         var playerShiftProgress = await unitOfWork.GetRepository<PlayerShiftProgress>()
             .FindAsync(p => p.PlayerId == playerId && p.ShiftId == shift.ShiftId);
 
+        // Load pending queues for this player on both first start and resume. This also
+        // covers a Hangfire job that finishes after the player's shift was opened.
+        var pendingConsequences = GetPendingConsequences(playerId, shift.ShiftId);
+        var (startConsequenceBeats, endConsequenceBeats) =
+            CategorizeConsequencesByInjectPosition(pendingConsequences);
+
         List<BeatDto> resultBeats;
 
         if (playerShiftProgress == null)
         {
-            // First start for this shift: fire pending consequence beats targeted to this shift
-            var pendingConsequences = GetPendingConsequences(playerId, shift.ShiftId);
-            var (startConsequenceBeats, endConsequenceBeats) =
-                await CategorizeConsequencesByInjectPosition(pendingConsequences);
-
             resultBeats = MergeBeats(startConsequenceBeats, narrativeBeats, endConsequenceBeats);
 
             var newProgress = new PlayerShiftProgress
@@ -76,7 +77,6 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
                 }
             }
 
-            await unitOfWork.SaveAsync();
         }
         else
         {
@@ -100,6 +100,7 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
             resultBeats = savedBeat != null
                 ? BuildResumeBeats(savedBeat, narrativeBeats)
                 : narrativeBeats;
+            resultBeats = MergeBeats(startConsequenceBeats, resultBeats, endConsequenceBeats);
         }
 
         var narrativeFlowDto = new NarrativeFlowDto
@@ -109,6 +110,20 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
             Beats   = resultBeats
         };
 
+        // Queue rows are marked fired only after the response payload has been fully
+        // assembled. Queue ownership is rechecked on the tracked update.
+        foreach (var queued in pendingConsequences)
+        {
+            var trackedQueue = await unitOfWork.GetRepository<ConsequenceQueue>()
+                .FindAsync(q => q.QueueId == queued.QueueId && q.PlayerId == playerId &&
+                                q.Status == ConsequenceStatus.pending);
+            if (trackedQueue is null)
+                continue;
+            trackedQueue.Status = ConsequenceStatus.fired;
+            trackedQueue.FiredAt = DateTime.UtcNow;
+        }
+
+        await unitOfWork.SaveAsync();
         return Result.Success(narrativeFlowDto);
     }
 
@@ -220,8 +235,9 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
             var nextFirstBeatId = unitOfWork.GetRepository<StoryBeat>()
                 .FindAll(b => b.ShiftId == nextShiftId.Value &&
                               b.BeatType == BeatType.Narrative &&
-                              b.PlayerId == null)
+                              (b.PlayerId == null || b.PlayerId == playerId))
                 .OrderBy(b => b.SequenceOrder)
+                .ThenBy(b => b.BeatId)
                 .Select(b => (int?)b.BeatId)
                 .FirstOrDefault();
 
@@ -425,6 +441,9 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
         if (dto.ContentJson == null || string.IsNullOrWhiteSpace(dto.ContentJson.Text))
             return Result.Failure<BeatDto>(NarrativeErrors.ContentTextRequired);
 
+        if (dto.IsAnchorBeat && (dto.BeatType != BeatType.Narrative || !dto.HasChoices))
+            return Result.Failure<BeatDto>(NarrativeErrors.InvalidAnchorDefinition);
+
         // Type-specific rules
         if (dto.BeatType == BeatType.Narrative)
         {
@@ -467,6 +486,7 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
                 DesktopEvent    = dto.DesktopEvent,
                 DelaySeconds    = dto.DelaySeconds,
                 HasChoices      = dto.HasChoices,
+                IsAnchorBeat    = dto.IsAnchorBeat,
                 PlayerId        = null,
                 IsAiGenerated   = false,
                 GenerationLogId = null,
@@ -532,6 +552,11 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
         int      targetShiftId       = dto.ShiftId       ?? beat.ShiftId;
         BeatType targetBeatType      = dto.BeatType      ?? beat.BeatType;
         int?     targetSequenceOrder = dto.SequenceOrder ?? beat.SequenceOrder;
+        var effectiveAnchor = dto.IsAnchorBeat ?? beat.IsAnchorBeat;
+
+        if (effectiveAnchor &&
+            (targetBeatType != BeatType.Narrative || !(dto.HasChoices ?? beat.HasChoices)))
+            return Result.Failure<BeatDto>(NarrativeErrors.InvalidAnchorDefinition);
 
         // Validate target shift
         if (dto.ShiftId.HasValue && dto.ShiftId.Value != beat.ShiftId)
@@ -635,6 +660,8 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
 
             if (dto.HasChoices.HasValue)
                 beat.HasChoices = dto.HasChoices.Value;
+            if (dto.IsAnchorBeat.HasValue)
+                beat.IsAnchorBeat = dto.IsAnchorBeat.Value;
 
             await unitOfWork.GetRepository<StoryBeat>().UpdateAsync(beat);
 
@@ -847,12 +874,11 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
         return merged;
     }
 
-    private async Task<(List<BeatDto> start, List<BeatDto> end)>
+    private (List<BeatDto> start, List<BeatDto> end)
         CategorizeConsequencesByInjectPosition(List<ConsequenceQueue> pendingConsequences)
     {
         var startBeats = new List<BeatDto>();
         var endBeats   = new List<BeatDto>();
-        var firedAt    = DateTime.UtcNow;
 
         foreach (var cq in pendingConsequences)
         {
@@ -867,16 +893,6 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
                     startBeats.Add(beatDto);
             }
 
-            // Load only the scalar queue row for tracking so EF does not walk and mark
-            // the untracked Include graph (Consequence/Beat/Choices) as Modified.
-            var trackedQueue = await unitOfWork.GetRepository<ConsequenceQueue>()
-                .FindAsync(q => q.QueueId == cq.QueueId);
-
-            if (trackedQueue != null)
-            {
-                trackedQueue.Status  = ConsequenceStatus.fired;
-                trackedQueue.FiredAt = firedAt;
-            }
         }
 
         return (startBeats, endBeats);
@@ -886,6 +902,19 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
     {
         if (savedBeat.BeatType == BeatType.Narrative)
         {
+            // A generated branch is player-owned, so it may not have been part of the
+            // canonical query result (for example, an older save or a fresh request).
+            // Reinsert the saved beat before calculating the resume point.
+            if (narrativeBeats.All(b => b.BeatId != savedBeat.BeatId))
+            {
+                var savedDto = OrderBeatChoices(savedBeat.Adapt<BeatDto>());
+                narrativeBeats.Add(savedDto);
+            }
+
+            narrativeBeats = narrativeBeats
+                .OrderBy(b => b.SequenceOrder ?? int.MaxValue)
+                .ThenBy(b => b.BeatId)
+                .ToList();
             int index = narrativeBeats.FindIndex(b => b.BeatId == savedBeat.BeatId);
             return index >= 0 ? narrativeBeats.Skip(index).ToList() : narrativeBeats;
         }

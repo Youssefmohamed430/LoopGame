@@ -15,7 +15,7 @@ public class StoryBeat
     public int?      SequenceOrder  { get; set; }
     public BeatApp   App            { get; set; }
     public string?   SenderName     { get; set; }
-
+    public bool IsAnchorBeat { get; set; } = false;
     /// <summary>Full beat payload stored as JSON (content_json column).</summary>
     public StoryBeatContent ContentJson  { get; set; } = null!;
 

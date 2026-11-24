@@ -1,4 +1,5 @@
 using LoopGame.Application.IServices.LearningAndContentServices;
+using LoopGame.Application.Services.LearningAndContentServices.AiGenerationPipeline;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -24,6 +25,14 @@ public static class DependencyInjection
         services.AddScoped<ISahmService, SahmService>();
         services.AddScoped<INarrativeService, NarrativeService>();
         services.AddScoped<IChoiceService, ChoiceService>();
+        services.AddScoped<INarrativeRuntimeOrchestrator, NarrativeRuntimeOrchestrator>();
+        services.AddSingleton<INarrativeFallbackProvider, CuratedNarrativeFallbackProvider>();
+        services.AddSingleton<NarrativeGenerationMetrics>();
+        services.AddScoped<GenerateDynamicConsequenceJob>();
+        services.AddScoped<DeterministicNarrativeValidator>();
+        services.AddScoped<AiNarrativeMapper>();
+        if (configuration is not null)
+            services.Configure<NarrativeRuntimeOptions>(configuration.GetSection(NarrativeRuntimeOptions.SectionName));
 
 
         // ── Practice Layer ────────────────────────────────────────────────────
