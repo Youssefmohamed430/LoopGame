@@ -3,15 +3,7 @@ using System.Globalization;
 using LoopGame.Application.Dtos.AiNarrative.Common;
 using LoopGame.Application.Dtos.AiNarrative.Requests;
 using LoopGame.Application.Dtos.AiNarrative.Responses;
-using LoopGame.Application.IServices.LearningAndContentServices;
 using LoopGame.Application.Services.LearningAndContentServices.AiGenerationPipeline;
-using LoopGame.Domain.Abstractions;
-using LoopGame.Domain.Entities.Assessment;
-using LoopGame.Domain.Entities.Audit;
-using LoopGame.Domain.Entities.Narrative;
-using LoopGame.Domain.Entities.Player;
-using LoopGame.Domain.Enums;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 
 namespace LoopGame.Application.Services.LearningAndContentServices;
@@ -254,7 +246,7 @@ public sealed class NarrativeRuntimeOrchestrator(
         log.SetFailureReason(failureReason);
         beat.GenerationLog = log;
 
-        var generatedChoices = mapper.MapToChoices(response, playerId, beat.BeatId);
+        var generatedChoices = mapper.MapToChoices(response, playerId, beat.BeatId, usedFallback);
         beat.Choices = generatedChoices;
 
         Consequence? consequence = null;

@@ -27,7 +27,8 @@ public sealed class AiNarrativeMapper
     public List<Choice> MapToChoices(
         AiNarrativeGenerationResponse response,
         int playerId,
-        int beatId)
+        int beatId,
+        bool IsEvaluateable)
     {
         return response.Choices.Select(c => new Choice
         {
