@@ -15,10 +15,14 @@ public class PracticeAttempt
 
     /// <summary>JSON array of TestCaseResult records.</summary>
     public string     TestResults    { get; set; } = "[]";
-
     public int        TimeSpentSec   { get; set; } = 0;
     public bool       HintUsed       { get; set; } = false;
     public DateTime   SubmittedAt    { get; set; } = DateTime.UtcNow;
+    public int AttemptNumber { get; set; }
+    public Guid? SessionId { get; set; }
+    public Guid? ShiftId { get; set; }
+    public bool IsCorrect { get; set; }
+    public bool? IsFirstAttemptCorrect { get; set; }
 
     // Navigation
     public Player.Player  Player { get; set; } = null!;

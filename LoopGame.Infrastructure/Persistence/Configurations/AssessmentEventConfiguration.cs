@@ -42,8 +42,32 @@ public class AssessmentEventConfiguration : IEntityTypeConfiguration<AssessmentE
                .HasForeignKey(e => e.PlayerId)
                .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasOne(e => e.Shift)
+               .WithMany(s => s.AssessmentEvents)
+               .HasForeignKey(e => e.ShiftId)
+               .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(e => e.PracticeTask)
+                .WithMany(t => t.AssessmentEvents)
+                .HasForeignKey(e => e.TaskId)
+                .OnDelete(DeleteBehavior.SetNull);
+
         // Composite index: AI weakest concept calculation
         builder.HasIndex(e => new { e.PlayerId, e.EventType, e.RecordedAt })
                .HasDatabaseName("IX_Assessment_Player_Type");
+
+        builder.HasIndex(x => new
+        {
+            x.PlayerId,
+            x.SessionId,
+            x.RecordedAt
+        });
+
+        builder.HasIndex(x => new
+        {
+            x.PlayerId,
+            x.ShiftId,
+            x.RecordedAt
+        });
     }
 }

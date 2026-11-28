@@ -23,7 +23,12 @@ public class AssessmentEvent
     public string?  Payload     { get; set; }
 
     public DateTime RecordedAt  { get; set; } = DateTime.UtcNow;
+    public Guid? SessionId { get; set; }
+    public int? ShiftId { get; set; }
+    public int? TaskId { get; set; }
 
     // Navigation
+    public Shift? Shift { get; set; }
+    public PracticeTask? PracticeTask { get; set; }
     public Player.Player Player { get; set; } = null!;
 }

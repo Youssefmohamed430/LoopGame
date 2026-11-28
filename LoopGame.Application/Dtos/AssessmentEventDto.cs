@@ -12,4 +12,6 @@ public record AssessmentEventDto(
     string? Tier,
     string? PayloadJson,
     Guid? SessionId = null,
-    DateTime? RecordedAt = null);
+    DateTime? RecordedAt = null,
+    int? ShiftId = null,
+    int? TaskId = null);

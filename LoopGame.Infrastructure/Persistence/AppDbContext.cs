@@ -50,6 +50,7 @@ public class AppDbContext
     // ── Stealth Assessment ───────────────────────────────────────
     public DbSet<AssessmentEvent>        AssessmentEvents       => Set<AssessmentEvent>();
     public DbSet<ConceptMasterySnapshot> ConceptMasterySnapshots => Set<ConceptMasterySnapshot>();
+    public DbSet<PlayerSession> PlayerSessions => Set<PlayerSession>();
 
     // ── AI Pipeline & Audit ──────────────────────────────────────
     public DbSet<AiGenerationLog>        AiGenerationLogs        => Set<AiGenerationLog>();

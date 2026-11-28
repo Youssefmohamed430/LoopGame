@@ -99,7 +99,10 @@ public class MapsterConfiguration : IRegister
         // ── Assessment Mappings ────────────────────────────────────────────────
         config.NewConfig<AssessmentEventDto, AssessmentEvent>()
             .Map(dest => dest.Payload, src => src.PayloadJson)
-            .Map(dest => dest.RecordedAt, src => src.RecordedAt.HasValue ? src.RecordedAt.Value : DateTime.UtcNow);
+            .Map(dest => dest.RecordedAt, src => src.RecordedAt.HasValue ? src.RecordedAt.Value : DateTime.UtcNow)
+            .Map(dest => dest.SessionId, src => src.SessionId)
+            .Map(dest => dest.ShiftId, src => src.ShiftId)
+            .Map(dest => dest.TaskId, src => src.TaskId);
 
         config.NewConfig<AssessmentEvent, AssessmentEventDto>()
             .Map(dest => dest.PayloadJson, src => src.Payload);

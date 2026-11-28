@@ -27,4 +27,6 @@ public class Player
     public ICollection<Audit.AiGenerationLog> AiGenerationLogs { get; set; } = [];
     public ICollection<StoryBeat> StoryBeats { get; set; } = [];
     public ICollection<Audit.NarrativeGenerationLog> NarrativeGenerationLogs { get; set; } = [];
+    public ICollection<PlayerSession>? Sessions { get; set; }
+    public ICollection<TaskTransitionEvent>? TaskTransitionEvents { get; set; }
 }
