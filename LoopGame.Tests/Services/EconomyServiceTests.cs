@@ -34,6 +34,8 @@ public class EconomyServiceTests : IDisposable
             .Returns(new BaseRepository<PlayerEconomy>(_db));
         _uow.Setup(u => u.GetRepository<Player>())
             .Returns(new BaseRepository<Player>(_db));
+        _uow.Setup(u => u.GetRepository<Player>())
+            .Returns(new BaseRepository<Player>(_db));
         _uow.Setup(u => u.GetRepository<PlayerChoice>())
             .Returns(new BaseRepository<PlayerChoice>(_db));
         _uow.Setup(u => u.GetRepository<PlayerInventory>())

@@ -7,6 +7,7 @@ using Xunit;
 
 namespace LoopGame.Tests.Services;
 
+[Trait("Category", "Integration")]
 public class DockerSandboxIntegrationTests
 {
     private readonly DockerSandboxService _sandboxService;

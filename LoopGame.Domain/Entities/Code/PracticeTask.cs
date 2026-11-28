@@ -25,6 +25,7 @@ public class PracticeTask
     public Shift                        Shift    { get; set; } = null!;
     public ICollection<TestCase>         TestCases { get; set; } = [];
     public ICollection<PracticeAttempt>  Attempts  { get; set; } = [];
+    public ICollection<PracticeTaskVersion> Versions { get; set; } = [];
     public ICollection<AssessmentEvent>  AssessmentEvents  { get; set; } = [];
     //public ICollection<> MyProperty { get; set; }
 }

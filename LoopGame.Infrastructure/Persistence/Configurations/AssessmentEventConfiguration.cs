@@ -10,6 +10,7 @@ public class AssessmentEventConfiguration : IEntityTypeConfiguration<AssessmentE
         builder.HasKey(e => e.EventId);
         builder.Property(e => e.EventId)
                .UseIdentityByDefaultColumn();
+        builder.HasIndex(e => e.EventKey).IsUnique().HasFilter("\"EventKey\" IS NOT NULL");
 
         builder.Property(e => e.EventType)
                .HasColumnType("varchar(50)")
@@ -51,6 +52,12 @@ public class AssessmentEventConfiguration : IEntityTypeConfiguration<AssessmentE
                 .WithMany(t => t.AssessmentEvents)
                 .HasForeignKey(e => e.TaskId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(e => e.Session)
+               .WithMany(s => s.Events)
+               .HasForeignKey(e => new { e.SessionId, e.PlayerId })
+               .HasPrincipalKey(s => new { s.Id, s.PlayerId })
+               .OnDelete(DeleteBehavior.Restrict);
 
         // Composite index: AI weakest concept calculation
         builder.HasIndex(e => new { e.PlayerId, e.EventType, e.RecordedAt })

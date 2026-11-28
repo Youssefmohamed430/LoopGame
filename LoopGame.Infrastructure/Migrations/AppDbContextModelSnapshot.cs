@@ -34,6 +34,9 @@ namespace LoopGame.Infrastructure.Migrations
                     b.Property<string>("ConceptTag")
                         .HasColumnType("varchar(50)");
 
+                    b.Property<Guid?>("EventKey")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("EventType")
                         .IsRequired()
                         .HasColumnType("varchar(50)");
@@ -63,9 +66,15 @@ namespace LoopGame.Infrastructure.Migrations
 
                     b.HasKey("EventId");
 
+                    b.HasIndex("EventKey")
+                        .IsUnique()
+                        .HasFilter("\"EventKey\" IS NOT NULL");
+
                     b.HasIndex("ShiftId");
 
                     b.HasIndex("TaskId");
+
+                    b.HasIndex("SessionId", "PlayerId");
 
                     b.HasIndex("PlayerId", "EventType", "RecordedAt")
                         .HasDatabaseName("IX_Assessment_Player_Type");
@@ -78,6 +87,44 @@ namespace LoopGame.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CHK_Assessment_EventType", "\"EventType\" IN ('choice_submission','practice_attempt','hint_request','side_task_submission','desktop_interaction','consequence_trigger','gate_cleared','shift_completed')");
                         });
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.AssessmentOutboxMessage", b =>
+                {
+                    b.Property<Guid>("EventKey")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("EventKey");
+
+                    b.HasIndex("Status", "NextAttemptAt", "CreatedAt");
+
+                    b.ToTable("AssessmentOutboxMessage", "public");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.ConceptMasterySnapshot", b =>
@@ -114,14 +161,139 @@ namespace LoopGame.Infrastructure.Migrations
 
                     b.HasKey("SnapshotId");
 
-                    b.HasIndex("PlayerId");
-
                     b.HasIndex("ShiftId");
+
+                    b.HasIndex("PlayerId", "ShiftId", "ConceptTag")
+                        .IsUnique();
 
                     b.ToTable("ConceptMasterySnapshot", "public", t =>
                         {
                             t.HasCheckConstraint("CHK_Mastery_Score", "\"MasteryScore\" BETWEEN 0 AND 1");
                         });
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.NarrativeOutboxMessage", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ChoiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DispatchedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PlayerId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("MessageId");
+
+                    b.HasIndex("ChoiceId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextAttemptAt", "CreatedAt");
+
+                    b.ToTable("NarrativeOutboxMessage", "public");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.PlayerSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AccumulatedActiveSeconds")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsPaused")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastActivityAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("PausedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PlayerId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ShiftId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerId");
+
+                    b.HasIndex("ShiftId");
+
+                    b.ToTable("PlayerSessions", "public");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.TaskTransitionEvent", b =>
+                {
+                    b.Property<long>("TaskTransitionEventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("TaskTransitionEventId"));
+
+                    b.Property<int?>("FromTaskId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PlayerId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ToTaskId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TaskTransitionEventId");
+
+                    b.HasIndex("FromTaskId");
+
+                    b.HasIndex("ToTaskId");
+
+                    b.HasIndex("SessionId", "PlayerId");
+
+                    b.HasIndex("PlayerId", "SessionId", "RecordedAt");
+
+                    b.ToTable("TaskTransitionEvent", "public");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Audit.AiGenerationLog", b =>
@@ -314,14 +486,67 @@ namespace LoopGame.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("AttemptId"));
 
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ClassificationConfidence")
+                        .HasPrecision(4, 3)
+                        .HasColumnType("numeric(4,3)");
+
+                    b.Property<string>("ClassificationExplanation")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ClassificationSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("RuleBased");
+
+                    b.Property<DateTime>("ClassifiedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<string>("ErrorType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("Unknown");
+
                     b.Property<bool>("HintUsed")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsClassificationConfirmed")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsCompleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("IsFirstAttemptCorrect")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LearningCategory")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("Unknown");
+
                     b.Property<int>("PlayerId")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("SubmittedAt")
                         .ValueGeneratedOnAdd()
@@ -334,6 +559,14 @@ namespace LoopGame.Infrastructure.Migrations
 
                     b.Property<int>("TaskId")
                         .HasColumnType("integer");
+
+                    b.Property<int>("TaskVersionId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TaxonomyVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("TestResults")
                         .IsRequired()
@@ -350,11 +583,32 @@ namespace LoopGame.Infrastructure.Migrations
 
                     b.HasIndex("TaskId");
 
+                    b.HasIndex("TaskVersionId");
+
+                    b.HasIndex("PlayerId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("SessionId", "PlayerId");
+
+                    b.HasIndex("PlayerId", "TaskId", "AttemptNumber")
+                        .IsUnique();
+
                     b.HasIndex("PlayerId", "TaskId", "SubmittedAt")
                         .HasDatabaseName("IX_Attempt_Player_Task");
 
                     b.ToTable("PracticeAttempt", "public", t =>
                         {
+                            t.HasCheckConstraint("CHK_PracticeAttempt_ClassificationConfidence", "\"ClassificationConfidence\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CHK_PracticeAttempt_ClassificationSource", "\"ClassificationSource\" IN ('RuleBased','AI','Human')");
+
+                            t.HasCheckConstraint("CHK_PracticeAttempt_ErrorType", "\"ErrorType\" IN ('CompilationError','RuntimeError','TimeoutError','WrongAnswer','ExecutionInfrastructureError','Success','Unknown')");
+
+                            t.HasCheckConstraint("CHK_PracticeAttempt_LearningCategory", "\"LearningCategory\" IN ('Variables','Conditions','Loops','Arrays','Functions','Other','Unknown','Basics')");
+
+                            t.HasCheckConstraint("CHK_PracticeAttempt_TaxonomyVersion", "\"TaxonomyVersion\" > 0");
+
                             t.HasCheckConstraint("CHK_PracticeAttempt_Tier", "\"Tier\" IN ('Ideal', 'Acceptable', 'Debt', 'Mistake')");
                         });
                 });
@@ -419,6 +673,63 @@ namespace LoopGame.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CHK_PracticeTask_Difficulty", "\"Difficulty\" IN ('SpacedRetrieval', 'Standard', 'Challenge')");
                         });
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Code.PracticeTaskVersion", b =>
+                {
+                    b.Property<int>("TaskVersionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("TaskVersionId"));
+
+                    b.Property<string>("ConceptTag")
+                        .IsRequired()
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("EgpReward")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.Property<short>("MaxAttempts")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("StarterCode")
+                        .HasColumnType("text");
+
+                    b.Property<int>("TaskId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TestCasesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TaskVersionId");
+
+                    b.HasIndex("TaskId", "VersionNumber")
+                        .IsUnique();
+
+                    b.ToTable("PracticeTaskVersion", "public");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Code.TestCase", b =>
@@ -1735,9 +2046,17 @@ namespace LoopGame.Infrastructure.Migrations
                         .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("LoopGame.Domain.Entities.Assessment.PlayerSession", "Session")
+                        .WithMany("Events")
+                        .HasForeignKey("SessionId", "PlayerId")
+                        .HasPrincipalKey("Id", "PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Player");
 
                     b.Navigation("PracticeTask");
+
+                    b.Navigation("Session");
 
                     b.Navigation("Shift");
                 });
@@ -1759,6 +2078,70 @@ namespace LoopGame.Infrastructure.Migrations
                     b.Navigation("Player");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.NarrativeOutboxMessage", b =>
+                {
+                    b.HasOne("LoopGame.Domain.Entities.Narrative.Choice", "Choice")
+                        .WithMany()
+                        .HasForeignKey("ChoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Choice");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.PlayerSession", b =>
+                {
+                    b.HasOne("LoopGame.Domain.Entities.Player.Player", "Player")
+                        .WithMany("Sessions")
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LoopGame.Domain.Entities.Narrative.Shift", "Shift")
+                        .WithMany("Sessions")
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Player");
+
+                    b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.TaskTransitionEvent", b =>
+                {
+                    b.HasOne("LoopGame.Domain.Entities.Code.PracticeTask", "FromTask")
+                        .WithMany()
+                        .HasForeignKey("FromTaskId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("LoopGame.Domain.Entities.Player.Player", "player")
+                        .WithMany("TaskTransitionEvents")
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LoopGame.Domain.Entities.Code.PracticeTask", "ToTask")
+                        .WithMany()
+                        .HasForeignKey("ToTaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("LoopGame.Domain.Entities.Assessment.PlayerSession", "Session")
+                        .WithMany("TaskTransitionEvents")
+                        .HasForeignKey("SessionId", "PlayerId")
+                        .HasPrincipalKey("Id", "PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FromTask");
+
+                    b.Navigation("Session");
+
+                    b.Navigation("ToTask");
+
+                    b.Navigation("player");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Audit.AiGenerationLog", b =>
@@ -1828,9 +2211,25 @@ namespace LoopGame.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("LoopGame.Domain.Entities.Code.PracticeTaskVersion", "TaskVersion")
+                        .WithMany("Attempts")
+                        .HasForeignKey("TaskVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("LoopGame.Domain.Entities.Assessment.PlayerSession", "Session")
+                        .WithMany()
+                        .HasForeignKey("SessionId", "PlayerId")
+                        .HasPrincipalKey("Id", "PlayerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Player");
 
+                    b.Navigation("Session");
+
                     b.Navigation("Task");
+
+                    b.Navigation("TaskVersion");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Code.PracticeTask", b =>
@@ -1842,6 +2241,17 @@ namespace LoopGame.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Code.PracticeTaskVersion", b =>
+                {
+                    b.HasOne("LoopGame.Domain.Entities.Code.PracticeTask", "Task")
+                        .WithMany("Versions")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Task");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Code.TestCase", b =>
@@ -2190,6 +2600,13 @@ namespace LoopGame.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("LoopGame.Domain.Entities.Assessment.PlayerSession", b =>
+                {
+                    b.Navigation("Events");
+
+                    b.Navigation("TaskTransitionEvents");
+                });
+
             modelBuilder.Entity("LoopGame.Domain.Entities.Audit.AiGenerationLog", b =>
                 {
                     b.Navigation("PlayerSideTasks");
@@ -2207,6 +2624,13 @@ namespace LoopGame.Infrastructure.Migrations
                     b.Navigation("Attempts");
 
                     b.Navigation("TestCases");
+
+                    b.Navigation("Versions");
+                });
+
+            modelBuilder.Entity("LoopGame.Domain.Entities.Code.PracticeTaskVersion", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 
             modelBuilder.Entity("LoopGame.Domain.Entities.Economy.ShopItem", b =>
@@ -2226,6 +2650,8 @@ namespace LoopGame.Infrastructure.Migrations
                     b.Navigation("MasterySnapshots");
 
                     b.Navigation("PracticeTasks");
+
+                    b.Navigation("Sessions");
 
                     b.Navigation("ShiftProgresses");
 
@@ -2265,11 +2691,15 @@ namespace LoopGame.Infrastructure.Migrations
 
                     b.Navigation("SahmSubscriptions");
 
+                    b.Navigation("Sessions");
+
                     b.Navigation("ShiftProgresses");
 
                     b.Navigation("SideTasks");
 
                     b.Navigation("StoryBeats");
+
+                    b.Navigation("TaskTransitionEvents");
 
                     b.Navigation("Transactions");
                 });

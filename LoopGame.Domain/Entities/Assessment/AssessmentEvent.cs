@@ -8,6 +8,7 @@ namespace LoopGame.Domain.Entities.Assessment;
 public class AssessmentEvent
 {
     public long     EventId     { get; set; }
+    public Guid? EventKey { get; set; }
     public int      PlayerId    { get; set; }
 
     /// <summary>
@@ -30,5 +31,6 @@ public class AssessmentEvent
     // Navigation
     public Shift? Shift { get; set; }
     public PracticeTask? PracticeTask { get; set; }
+    public PlayerSession? Session { get; set; }
     public Player.Player Player { get; set; } = null!;
 }

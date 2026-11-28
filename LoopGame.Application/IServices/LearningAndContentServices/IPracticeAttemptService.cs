@@ -21,5 +21,6 @@ public interface IPracticeAttemptService
         ChoiceTier tier,
         IReadOnlyList<TestCaseResult> testResults,
         CodeSubmitRequestDto  code,
+        int taskVersionId,
         CancellationToken ct = default);
 }

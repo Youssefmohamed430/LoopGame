@@ -1,11 +1,13 @@
-using Hangfire;
 using LoopGame.Application.Dtos;
+using LoopGame.Application.BackgroundJobs;
 using LoopGame.Application.IServices.Events;
 using LoopGame.Application.IServices.LearningAndContentServices;
 using LoopGame.Application.Services.Events;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
+using Hangfire;
+using LoopGame.Domain.Entities.Assessment;
 
 namespace LoopGame.Tests.Services;
 
@@ -51,34 +53,103 @@ public class EventPublishingTests
     }
 
     [Fact]
-    public void AssessmentEventHandler_EnqueuesHangfireJob()
+    public void OutboxEventPublisher_PersistsDurableAssessmentMessage()
     {
-        // Arrange
-        var backgroundJobs = new Mock<IBackgroundJobClient>();
-        var handler = new AssessmentEventHandler(backgroundJobs.Object, NullLogger<AssessmentEventHandler>.Instance);
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new AppDbContext(options);
+        var unitOfWork = new global::Infrastructure.UnitOfWork(db);
+        var publisher = new OutboxEventPublisher(unitOfWork, [], NullLogger<OutboxEventPublisher>.Instance);
         var gameEvent = new GameEventDto(1, "hint_request", Concept.Loops, "Free", null);
 
-        // Act
-        handler.Handle(gameEvent);
+        publisher.Publish(gameEvent);
 
-        // Assert - verify Enqueue was invoked on IBackgroundJobClient
-        backgroundJobs.Verify(
-            b => b.Create(It.IsAny<Hangfire.Common.Job>(), It.IsAny<Hangfire.States.IState>()),
-            Times.Once);
+        var message = Assert.Single(db.AssessmentOutboxMessages);
+        Assert.Equal("Pending", message.Status);
+        Assert.NotEqual(Guid.Empty, message.EventKey);
+        Assert.Contains("hint_request", message.PayloadJson);
     }
 
     [Fact]
-    public void AssessmentEventHandler_SwallowsExceptions_WhenHangfireFails()
+    public async Task OutboxDispatcher_MarksMessageDispatchedAfterHangfireAcceptsIt()
     {
-        // Arrange
-        var backgroundJobs = new Mock<IBackgroundJobClient>();
-        backgroundJobs.Setup(b => b.Create(It.IsAny<Hangfire.Common.Job>(), It.IsAny<Hangfire.States.IState>()))
-            .Throws(new Exception("Hangfire down"));
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new AppDbContext(options);
+        var eventKey = Guid.NewGuid();
+        db.AssessmentOutboxMessages.Add(new AssessmentOutboxMessage
+        {
+            EventKey = eventKey,
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(new GameEventDto(1, "hint_request", Concept.Loops, "Free", null)),
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow,
+            NextAttemptAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var jobs = new Mock<IBackgroundJobClient>();
+        jobs.Setup(j => j.Create(It.IsAny<Hangfire.Common.Job>(), It.IsAny<Hangfire.States.IState>())).Returns("job-1");
+        var dispatcher = new AssessmentOutboxDispatcher(new global::Infrastructure.UnitOfWork(db), jobs.Object,
+            NullLogger<AssessmentOutboxDispatcher>.Instance);
 
-        var handler = new AssessmentEventHandler(backgroundJobs.Object, NullLogger<AssessmentEventHandler>.Instance);
-        var gameEvent = new GameEventDto(1, "hint_request", Concept.Loops, "Free", null);
+        await dispatcher.DispatchAsync();
 
-        // Act & Assert (Should not throw exception)
-        handler.Handle(gameEvent);
+        Assert.Equal("Dispatched", (await db.AssessmentOutboxMessages.SingleAsync()).Status);
+        Assert.NotNull((await db.AssessmentOutboxMessages.SingleAsync()).DispatchedAt);
+    }
+
+    [Fact]
+    public async Task OutboxDispatcher_RetainsMessageAndSchedulesRetryWhenHangfireFails()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new AppDbContext(options);
+        db.AssessmentOutboxMessages.Add(new AssessmentOutboxMessage
+        {
+            EventKey = Guid.NewGuid(),
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(new GameEventDto(1, "hint_request", Concept.Loops, "Free", null)),
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow,
+            NextAttemptAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var jobs = new Mock<IBackgroundJobClient>();
+        jobs.Setup(j => j.Create(It.IsAny<Hangfire.Common.Job>(), It.IsAny<Hangfire.States.IState>()))
+            .Throws(new InvalidOperationException("Hangfire unavailable"));
+        var dispatcher = new AssessmentOutboxDispatcher(new global::Infrastructure.UnitOfWork(db), jobs.Object,
+            NullLogger<AssessmentOutboxDispatcher>.Instance);
+
+        await dispatcher.DispatchAsync();
+
+        var message = await db.AssessmentOutboxMessages.SingleAsync();
+        Assert.Equal("Pending", message.Status);
+        Assert.Equal(1, message.Attempts);
+        Assert.Contains("Hangfire unavailable", message.LastError);
+        Assert.True(message.NextAttemptAt > DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task NarrativeOutboxDispatcher_SchedulesDeferredGenerationFromPersistedChoice()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new AppDbContext(options);
+        db.NarrativeOutboxMessages.Add(new NarrativeOutboxMessage
+        {
+            MessageId = Guid.NewGuid(),
+            ChoiceId = 55,
+            PlayerId = 7,
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow,
+            NextAttemptAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var jobs = new Mock<IBackgroundJobClient>();
+        jobs.Setup(j => j.Create(It.IsAny<Hangfire.Common.Job>(), It.IsAny<Hangfire.States.IState>())).Returns("job-1");
+        var dispatcher = new NarrativeOutboxDispatcher(new global::Infrastructure.UnitOfWork(db), jobs.Object,
+            NullLogger<NarrativeOutboxDispatcher>.Instance);
+
+        await dispatcher.DispatchAsync();
+
+        var message = await db.NarrativeOutboxMessages.SingleAsync();
+        Assert.Equal("Dispatched", message.Status);
+        Assert.Equal(7, message.PlayerId);
+        Assert.Equal(55, message.ChoiceId);
+        Assert.NotNull(message.DispatchedAt);
     }
 }

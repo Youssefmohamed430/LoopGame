@@ -1,9 +1,7 @@
 namespace LoopGame.Application.Dtos;
 
 /// <summary>
-/// Telemetry event handed to the fire-and-forget emitter (UC-ASSESS-01).
-/// NEVER persisted inside a money transaction (HARD RULE 6) — the real
-/// AssessmentService will batch-insert these via its background channel worker.
+/// Durable telemetry payload dispatched from the assessment outbox.
 /// </summary>
 public record AssessmentEventDto(
     int PlayerId,
@@ -14,4 +12,5 @@ public record AssessmentEventDto(
     Guid? SessionId = null,
     DateTime? RecordedAt = null,
     int? ShiftId = null,
-    int? TaskId = null);
+    int? TaskId = null,
+    Guid? EventKey = null);

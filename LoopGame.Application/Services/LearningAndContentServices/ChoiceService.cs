@@ -5,10 +5,8 @@ using LoopGame.Domain.Abstractions;
 using LoopGame.Domain.Constants;
 using LoopGame.Domain.Entities.Narrative;
 using LoopGame.Domain.Entities.Player;
-using LoopGame.Application.BackgroundJobs;
 using LoopGame.Application.Dtos.NarrativeDtos;
 using LoopGame.Application.Dtos.AiNarrative.Requests;
-using Hangfire;
 using Microsoft.Extensions.Logging;
 using Mapster;
 using System.Collections.Generic;
@@ -22,7 +20,6 @@ public class ChoiceService
     (IUnitOfWork unitOfWork,
      IEventPublisher eventPublisher,
      INarrativeRuntimeOrchestrator? narrativeRuntimeOrchestrator = null,
-     IBackgroundJobClient? backgroundJobs = null,
      ILogger<ChoiceService>? logger = null)
     : IChoiceService
 {
@@ -282,13 +279,8 @@ public class ChoiceService
         // Keep a bounded summary of the latest meaningful narrative action.
         playerProgress?.UpdateSessionContext($"Player selected: {choice.ChoiceText}");
 
-        await unitOfWork.SaveAsync(cancellationToken);
-
-        // Schedule only identifiers and only after the player's submission is durable.
-        // This keeps deferred work independent of any player-controlled request body.
         var isDynamicConsequenceCandidate =
-            (choice.Tier is ChoiceTier.Debt or ChoiceTier.Mistake) &&
-            !choice.ConsequenceId.HasValue && backgroundJobs is not null;
+            (choice.Tier is ChoiceTier.Debt or ChoiceTier.Mistake) && !choice.ConsequenceId.HasValue;
         var hasTargetShift = isDynamicConsequenceCandidate && unitOfWork.GetRepository<Shift>().FindAll(shift =>
                 shift.ChapterNumber > choice.Beat.Shift.ChapterNumber ||
                 (shift.ChapterNumber == choice.Beat.Shift.ChapterNumber &&
@@ -296,34 +288,31 @@ public class ChoiceService
             .Any();
         if (hasTargetShift)
         {
-            try
+            var now = DateTime.UtcNow;
+            await unitOfWork.GetRepository<NarrativeOutboxMessage>().AddAsync(new NarrativeOutboxMessage
             {
-                backgroundJobs.Enqueue<GenerateDynamicConsequenceJob>(
-                    job => job.RunAsync(PlayerId, choice.ChoiceId, CancellationToken.None));
-            }
-            catch (Exception ex)
-            {
-                logger?.LogError(ex,
-                    "Failed to enqueue narrative consequence for player {PlayerId}, choice {ChoiceId}",
-                    PlayerId,
-                    choice.ChoiceId);
-            }
+                MessageId = Guid.NewGuid(),
+                Choice = choice,
+                PlayerId = PlayerId,
+                Status = "Pending",
+                CreatedAt = now,
+                NextAttemptAt = now
+            });
         }
 
-        // ── Event telemetry (fire-and-forget, after persistence) ──
+        // The outbox publisher saves the pending choice and its telemetry message
+        // in the same EF transaction before any background work is scheduled.
         if (isEvaluateable)
         {
             eventPublisher.Publish(new GameEventDto(
                 PlayerId,
-                EventType:   AssessmentWeights.EventTypes.ChoiceSubmission,
-                ConceptTag:  choice.Beat.Shift?.ConceptTag ?? default,
-                Tier:        choice.Tier.ToString(),
-                PayloadJson: JsonSerializer.Serialize(new
-                {
-                    beatId   = choice.BeatId,
-                    choiceId = choice.ChoiceId
-                })));
+                EventType: AssessmentWeights.EventTypes.ChoiceSubmission,
+                ConceptTag: choice.Beat.Shift?.ConceptTag ?? default,
+                Tier: choice.Tier.ToString(),
+                PayloadJson: JsonSerializer.Serialize(new { beatId = choice.BeatId, choiceId = choice.ChoiceId }),
+                ShiftId: choice.Beat.ShiftId));
         }
+        await unitOfWork.SaveAsync(cancellationToken);
 
         var choiceDto = choice.Adapt<ChoiceDto>();
 

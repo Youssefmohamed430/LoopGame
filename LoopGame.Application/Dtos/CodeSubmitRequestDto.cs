@@ -9,4 +9,6 @@ public class CodeSubmitRequestDto
     public int TimeSpentSec { get; set; }
 
     public bool HintUsed { get; set; }
+    public Guid? SessionId { get; set; }
+    public Guid? IdempotencyKey { get; set; }
 }

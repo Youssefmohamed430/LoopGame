@@ -10,11 +10,14 @@ public record GameEventDto(
     string? Tier,
     string? PayloadJson,
     Guid? SessionId = null,
-    DateTime? RecordedAt = null)
+    DateTime? RecordedAt = null,
+    int? ShiftId = null,
+    int? TaskId = null,
+    Guid? EventKey = null)
 {
     /// <summary>
     /// Converts to the internal AssessmentEventDto format for consumption by AssessmentService.
     /// </summary>
     public AssessmentEventDto ToAssessmentDto() =>
-        new(PlayerId, EventType, ConceptTag, Tier, PayloadJson, SessionId, RecordedAt);
+        new(PlayerId, EventType, ConceptTag, Tier, PayloadJson, SessionId, RecordedAt, ShiftId, TaskId, EventKey);
 }

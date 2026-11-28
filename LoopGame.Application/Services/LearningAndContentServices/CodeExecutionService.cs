@@ -23,7 +23,7 @@ public class CodeExecutionService : ICodeExecutionService
         if (string.IsNullOrWhiteSpace(code))
         {
             _logger.LogWarning("ExecuteAsync called with empty code.");
-            return testCases.Select(tc => new TestCaseResult(tc.TestCaseId, false, "Empty source code", 0)).ToList();
+            return testCases.Select(tc => new TestCaseResult(tc.TestCaseId, false, "Empty source code", 0, "CompilationError")).ToList();
         }
 
         var requestPayload = new CodeRunnerRequestDto
@@ -52,7 +52,8 @@ public class CodeExecutionService : ICodeExecutionService
                     tc.TestCaseId,
                     false,
                     $"Code execution service error ({response.StatusCode}): {errorBody}",
-                    0
+                    0,
+                    "ExecutionInfrastructureError"
                 )).ToList();
             }
 
@@ -67,7 +68,8 @@ public class CodeExecutionService : ICodeExecutionService
                     tc.TestCaseId,
                     false,
                     compileErr,
-                    0
+                    0,
+                    executionResult?.Status is "CompilationError" or "CompileError" ? "CompilationError" : "ExecutionInfrastructureError"
                 )).ToList();
             }
 
@@ -75,7 +77,10 @@ public class CodeExecutionService : ICodeExecutionService
                 r.TestCaseId,
                 r.Passed,
                 r.ActualOutput ?? string.Empty,
-                (int)r.ExecutionTimeMs
+                (int)r.ExecutionTimeMs,
+                r.Status,
+                r.Error,
+                r.ExitCode
             )).ToList();
         }
         catch (Exception ex)
@@ -84,8 +89,9 @@ public class CodeExecutionService : ICodeExecutionService
             return testCases.Select(tc => new TestCaseResult(
                 tc.TestCaseId,
                 false,
-                $"System error communicating with CodeRunner service: {ex.Message}",
-                0
+                "System error communicating with CodeRunner service",
+                0,
+                "ExecutionInfrastructureError"
             )).ToList();
         }
     }

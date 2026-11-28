@@ -2,7 +2,7 @@
 
 public interface ISessionService
 {
-    Task<Result<Guid>> StartSessionAsyncGuid(int playerId,int? shiftId);
+    Task<Result<Guid>> StartSessionAsync(int playerId, int? shiftId);
     Task HeartbeatAsync(int playerId, Guid sessionId);
 
     Task<Result<Guid>> PauseSessionAsync(
@@ -18,5 +18,6 @@ public interface ISessionService
         Guid sessionId);
 
     Task<Result<TimeSpan>> CalculateActiveTimeAsync(
+        int playerId,
         Guid sessionId);
 }

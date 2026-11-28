@@ -3,6 +3,7 @@ using LoopGame.Application.IServices.LearningAndContentServices;
 using LoopGame.Domain.Constants;
 using LoopGame.Domain.Entities.Player;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
 
 namespace LoopGame.Application.Services.LearningAndContentServices;
@@ -90,20 +91,78 @@ public class PracticeService(
         if (task is null)
             return Result.Failure<CodeSubmitResponseDto>(PracticeErrors.TaskNotFound);
 
+        var taskVersion = _uow.GetRepository<PracticeTaskVersion>()
+            .FindAll(v => v.TaskId == task.TaskId)
+            .OrderByDescending(v => v.VersionNumber)
+            .FirstOrDefault();
+        if (taskVersion is null)
+            return Result.Failure<CodeSubmitResponseDto>(PracticeErrors.TaskNotFound);
+
+        if (code.IdempotencyKey is { } idempotencyKey)
+        {
+            var priorAttempt = await _uow.GetRepository<PracticeAttempt>().FindAsync(a =>
+                a.PlayerId == PlayerId && a.IdempotencyKey == idempotencyKey);
+            if (priorAttempt is not null)
+            {
+                if (priorAttempt.TaskId != code.TaskId)
+                    return Result.Failure<CodeSubmitResponseDto>(new Error("Practice.IdempotencyKeyConflict", "This idempotency key was already used for another task."));
+                return Result.Success(new CodeSubmitResponseDto
+                {
+                    Tier = priorAttempt.Tier,
+                    TestResults = priorAttempt.TestResults,
+                    GateCleared = ctx.ShiftProgress.IsGateCleared,
+                    StruggleDetected = ctx.Player.PracticeAttempts.Count(a => a.TaskId == code.TaskId) > 4
+                });
+            }
+        }
+
+        if (code.SessionId.HasValue)
+        {
+            var session = await _uow.GetRepository<PlayerSession>().FindAsync(s =>
+                s.Id == code.SessionId.Value && s.PlayerId == PlayerId);
+            if (session is null || session.Status != "Active" || session.IsPaused || session.ShiftId != ctx.ShiftId)
+                return Result.Failure<CodeSubmitResponseDto>(new Error("Session.InvalidContext", "The session is not active for this player and shift."));
+        }
+
         // ── 3. Validate MaxAttempts ────────────────────────────────────────────
-        var attemptCheck = _attemptPolicy.CheckCanAttempt(PlayerId, code.TaskId, task.MaxAttempts);
+        var attemptCheck = _attemptPolicy.CheckCanAttempt(PlayerId, code.TaskId, taskVersion.MaxAttempts);
         if (attemptCheck.IsFailure)
             return Result.Failure<CodeSubmitResponseDto>(attemptCheck.Error);
 
         // ── 4. Execute submitted code against all test cases ───────────────────
-        var testResults = (await _codeExecutor.ExecuteAsync(code.SubmittedCode, task.TestCases.ToList()))
+        var versionedTestCases = JsonSerializer.Deserialize<List<VersionedTestCase>>(taskVersion.TestCasesJson) ?? [];
+        var testResults = (await _codeExecutor.ExecuteAsync(code.SubmittedCode, versionedTestCases.Select(tc => new TestCase
+        {
+            TestCaseId = tc.TestCaseId,
+            TaskId = task.TaskId,
+            TestInput = tc.TestInput,
+            ExpectedOutput = tc.ExpectedOutput,
+            IsHidden = tc.IsHidden,
+            Description = tc.Description
+        }).ToList()))
             .AsReadOnly();
 
         // ── 5. Calculate tier ──────────────────────────────────────────────────
         var tier = _tierPolicy.Calculate(testResults);
 
+        var ownsTransaction = !_uow.HasActiveTransaction;
+        if (ownsTransaction)
+            await _uow.BeginTransactionAsync();
+
+        try
+        {
         // ── 6. Record PracticeAttempt (staged, not yet committed) ──────────────
-        var attemptId = await _attemptService.RecordAttemptAsync(PlayerId, tier,testResults, code);
+        var attemptId = await _attemptService.RecordAttemptAsync(PlayerId, tier,testResults, code, taskVersion.TaskVersionId);
+
+        _eventPublisher.Publish(new GameEventDto(
+            PlayerId,
+            EventType: AssessmentWeights.EventTypes.PracticeAttempt,
+            ConceptTag: taskVersion.ConceptTag,
+            Tier: tier.ToString(),
+            PayloadJson: JsonSerializer.Serialize(new { taskId = code.TaskId, attemptId, taskVersionId = taskVersion.TaskVersionId, timeSpentSec = code.TimeSpentSec, testResults }),
+            ShiftId: ctx.ShiftId,
+            TaskId: code.TaskId,
+            SessionId: code.SessionId));
         
         // ── احفظ الـ Attempt الأول عشان ProgressionService يلاقيه ──
         await _uow.SaveAsync();
@@ -111,31 +170,28 @@ public class PracticeService(
         // ── 7. Process PlayerShiftProgress / Gate (staged, not yet committed) ──
         var progressResult = await _progressionService.ProcessSubmissionAsync(ctx.ShiftProgress, tier, code.TaskId);
         if (progressResult.IsFailure)
+        {
+            if (ownsTransaction) await _uow.RollbackAsync();
             return Result.Failure<CodeSubmitResponseDto>(progressResult.Error);
+        }
 
         var gateProgress = progressResult.Value;
 
         // ── 8. Apply EGP reward (staged, not yet committed) ─────────────────────
-        await _economyService.ApplyEgpDeltaAsync(PlayerId, task.EgpReward, TransactionType.Bonus, $"Practice Task {task.TaskId} Attempt {attemptId}");
+        if (taskVersion.EgpReward > 0)
+        {
+            var rewardResult = await _economyService.ApplyEgpDeltaAsync(PlayerId, taskVersion.EgpReward, TransactionType.Bonus, $"Practice Task {task.TaskId} Attempt {attemptId}");
+            if (rewardResult.IsFailure)
+            {
+                if (ownsTransaction) await _uow.RollbackAsync();
+                return Result.Failure<CodeSubmitResponseDto>(rewardResult.Error);
+            }
+        }
 
         // ── 9. Commit all staged changes atomically ────────────────────────────
         await _uow.SaveAsync();
 
-        // ── 10. Emit PracticeAttempt assessment event (fire-and-forget) ─────────
-        _eventPublisher.Publish(new GameEventDto(
-            PlayerId,
-            EventType:   AssessmentWeights.EventTypes.PracticeAttempt,
-            ConceptTag:  task.ConceptTag,
-            Tier:        tier.ToString(),
-            PayloadJson: JsonSerializer.Serialize(new
-            {
-                taskId       = code.TaskId,
-                attemptId,
-                timeSpentSec = code.TimeSpentSec,
-                testResults
-            })));
-
-        // ── 11. If gate was cleared: emit telemetry + schedule mastery ─────────
+        // ── 10. If gate was cleared: emit telemetry + schedule mastery ─────────
         if (gateProgress.GateCleared)
         {
             _eventPublisher.Publish(new GameEventDto(
@@ -143,17 +199,26 @@ public class PracticeService(
                 EventType:   AssessmentWeights.EventTypes.GateCleared,
                 ConceptTag:  null,
                 Tier:        null,
-                PayloadJson: JsonSerializer.Serialize(new { shiftId = ctx.ShiftId, taskId = code.TaskId })));
+                PayloadJson: JsonSerializer.Serialize(new { shiftId = ctx.ShiftId, taskId = code.TaskId }),
+                ShiftId: ctx.ShiftId,
+                TaskId: code.TaskId));
 
             _eventPublisher.Publish(new GameEventDto(
                 PlayerId,
                 EventType:   AssessmentWeights.EventTypes.ShiftCompleted,
                 ConceptTag:  null,
                 Tier:        null,
-                PayloadJson: JsonSerializer.Serialize(new { shiftId = ctx.ShiftId })));
+                PayloadJson: JsonSerializer.Serialize(new { shiftId = ctx.ShiftId }),
+                ShiftId: ctx.ShiftId));
 
-            _assessmentJobScheduler.EnqueueMasteryComputation(PlayerId, ctx.ShiftId);
         }
+
+        // Persist progression and any emitted gate telemetry together.
+        await _uow.SaveAsync();
+        if (ownsTransaction)
+            await _uow.CommitAsync();
+        if (gateProgress.GateCleared && ownsTransaction)
+            _assessmentJobScheduler.EnqueueMasteryComputation(PlayerId, ctx.ShiftId);
 
         // ── 12. Build and return response ──────────────────────────────────────
         bool struggleDetected = ctx.Player.PracticeAttempts
@@ -166,6 +231,13 @@ public class PracticeService(
             GateCleared      = gateProgress.GateCleared,
             StruggleDetected = struggleDetected,
         });
+        }
+        catch
+        {
+            if (ownsTransaction && _uow.HasActiveTransaction)
+                await _uow.RollbackAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -199,12 +271,16 @@ public class PracticeService(
             return Result.Failure<PracticeDto>(PracticeErrors.MaxAttemptsInvalid);
 
         var task = practice.Adapt<PracticeTask>();
-        _uow.GetRepository<PracticeTask>().AddAsync(task);
-        _uow.SaveAsync().GetAwaiter().GetResult();
-
-        var dto = task.Adapt<PracticeDto>();
-        dto.ShiftNumber = shift.ShiftNumber;
-        return Result.Success(dto);
+        return ExecuteAtomically(() =>
+        {
+            _uow.GetRepository<PracticeTask>().AddAsync(task).GetAwaiter().GetResult();
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            AddTaskVersion(task);
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            var dto = task.Adapt<PracticeDto>();
+            dto.ShiftNumber = shift.ShiftNumber;
+            return Result.Success(dto);
+        });
     }
 
     public Result<PracticeDto> UpdatePracticeTask(int TaskId, UpdatePracticeDto practice)
@@ -218,10 +294,14 @@ public class PracticeService(
         if (practice.ConceptTag is { } conceptTag && !Enum.IsDefined(typeof(Concept), conceptTag))
             return Result.Failure<PracticeDto>(PracticeErrors.InvalidConceptTag);
 
-        ApplyTaskUpdates(practice, task);
-        _uow.GetRepository<PracticeTask>().UpdateAsync(task);
-        _uow.SaveAsync().GetAwaiter().GetResult();
-        return Result.Success(task.Adapt<PracticeDto>());
+        return ExecuteAtomically(() =>
+        {
+            ApplyTaskUpdates(practice, task);
+            AddTaskVersion(task);
+            _uow.GetRepository<PracticeTask>().UpdateAsync(task).GetAwaiter().GetResult();
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            return Result.Success(task.Adapt<PracticeDto>());
+        });
     }
 
     public Result<TestCaseDto> UpdateTestCasesAtPracticeTask(int TestId, TestCaseDto testCaseDto)
@@ -232,14 +312,21 @@ public class PracticeService(
         if (testCase is null)
             return Result.Failure<TestCaseDto>(PracticeErrors.TestCaseNotFound);
 
-        testCase.TestInput      = testCaseDto.TestInput      ?? testCase.TestInput;
-        testCase.Description    = testCaseDto.Description    ?? testCase.Description;
-        testCase.ExpectedOutput = testCaseDto.ExpectedOutput ?? testCase.ExpectedOutput;
-        testCase.IsHidden       = testCaseDto.IsHidden;
-
-        _uow.GetRepository<TestCase>().UpdateAsync(testCase);
-        _uow.SaveAsync().GetAwaiter().GetResult();
-        return Result.Success(testCaseDto);
+        return ExecuteAtomically(() =>
+        {
+            testCase.TestInput = testCaseDto.TestInput ?? testCase.TestInput;
+            testCase.Description = testCaseDto.Description ?? testCase.Description;
+            testCase.ExpectedOutput = testCaseDto.ExpectedOutput ?? testCase.ExpectedOutput;
+            testCase.IsHidden = testCaseDto.IsHidden;
+            if (testCase.TaskId is { } taskId)
+            {
+                var task = _uow.GetRepository<PracticeTask>().FindWithTracking(t => t.TaskId == taskId, ["TestCases"]);
+                if (task is not null) AddTaskVersion(task, [testCase]);
+            }
+            _uow.GetRepository<TestCase>().UpdateAsync(testCase).GetAwaiter().GetResult();
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            return Result.Success(testCaseDto);
+        });
     }
 
     public Result<List<TestCaseDto>> AddTestCasesAtPracticeTask(List<TestCaseDto> testCaseDtos)
@@ -272,13 +359,25 @@ public class PracticeService(
                     return Result.Failure<List<TestCaseDto>>(PracticeErrors.TaskNotFound);
             }
 
-            var entity = testCase.Adapt<TestCase>();
-            entity.SideTaskId = null;
-            _uow.GetRepository<TestCase>().AddAsync(entity);
         }
 
-        _uow.SaveAsync().GetAwaiter().GetResult();
-        return Result.Success(testCaseDtos);
+        return ExecuteAtomically(() =>
+        {
+            foreach (var testCase in testCaseDtos)
+            {
+                var entity = testCase.Adapt<TestCase>();
+                entity.SideTaskId = null;
+                _uow.GetRepository<TestCase>().AddAsync(entity).GetAwaiter().GetResult();
+            }
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            foreach (var taskId in validatedTaskIds)
+            {
+                var task = _uow.GetRepository<PracticeTask>().FindWithTracking(t => t.TaskId == taskId, ["TestCases"]);
+                if (task is not null) AddTaskVersion(task);
+            }
+            _uow.SaveAsync().GetAwaiter().GetResult();
+            return Result.Success(testCaseDtos);
+        });
     }
 
     // ══════════════════════════════════════════════════════════════════════════
@@ -296,5 +395,62 @@ public class PracticeService(
         task.Title       = !string.IsNullOrWhiteSpace(practice.Title) ? practice.Title : task.Title;
         task.EgpReward   = practice.EgpReward ?? task.EgpReward;
     }
+
+    private void AddTaskVersion(PracticeTask task, IEnumerable<TestCase>? pendingTestCases = null)
+    {
+        var versionNumber = _uow.GetRepository<PracticeTaskVersion>()
+            .FindAll(v => v.TaskId == task.TaskId)
+            .Select(v => v.VersionNumber)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
+        var testCases = _uow.GetRepository<TestCase>()
+            .FindAll(tc => tc.TaskId == task.TaskId)
+            .OrderBy(tc => tc.TestCaseId)
+            .ToDictionary(tc => tc.TestCaseId);
+        if (pendingTestCases is not null)
+            foreach (var testCase in pendingTestCases)
+                testCases[testCase.TestCaseId] = testCase;
+        var testCaseSnapshot = testCases.Values.OrderBy(tc => tc.TestCaseId).Select(tc => new
+        {
+            tc.TestCaseId,
+            tc.TestInput,
+            tc.ExpectedOutput,
+            tc.IsHidden,
+            tc.Description
+        }).ToArray();
+        _uow.GetRepository<PracticeTaskVersion>().AddAsync(new PracticeTaskVersion
+        {
+            TaskId = task.TaskId,
+            VersionNumber = versionNumber,
+            Title = task.Title,
+            Description = task.Description,
+            StarterCode = task.StarterCode,
+            ConceptTag = task.ConceptTag,
+            Difficulty = task.Difficulty,
+            MaxAttempts = task.MaxAttempts,
+            EgpReward = task.EgpReward,
+            TestCasesJson = JsonSerializer.Serialize(testCaseSnapshot),
+            CreatedAt = DateTime.UtcNow
+        }).GetAwaiter().GetResult();
+    }
+
+    private T ExecuteAtomically<T>(Func<T> operation)
+    {
+        var ownsTransaction = !_uow.HasActiveTransaction;
+        if (ownsTransaction) _uow.BeginTransactionAsync().GetAwaiter().GetResult();
+        try
+        {
+            var result = operation();
+            if (ownsTransaction) _uow.CommitAsync().GetAwaiter().GetResult();
+            return result;
+        }
+        catch
+        {
+            if (ownsTransaction) _uow.RollbackAsync().GetAwaiter().GetResult();
+            throw;
+        }
+    }
+
+    private sealed record VersionedTestCase(int TestCaseId, string TestInput, string ExpectedOutput, bool IsHidden, string? Description);
 
 }

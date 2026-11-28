@@ -32,16 +32,15 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
         var playerShiftProgress = await unitOfWork.GetRepository<PlayerShiftProgress>()
             .FindAsync(p => p.PlayerId == playerId && p.ShiftId == shift.ShiftId);
 
-        // Load pending queues for this player on both first start and resume. This also
-        // covers a Hangfire job that finishes after the player's shift was opened.
-        var pendingConsequences = GetPendingConsequences(playerId, shift.ShiftId);
-        var (startConsequenceBeats, endConsequenceBeats) =
-            CategorizeConsequencesByInjectPosition(pendingConsequences);
-
         List<BeatDto> resultBeats;
+        List<ConsequenceQueue> pendingConsequences = [];
 
         if (playerShiftProgress == null)
         {
+            // Pending consequences are injected only on the first shift start.
+            pendingConsequences = GetPendingConsequences(playerId, shift.ShiftId);
+            var (startConsequenceBeats, endConsequenceBeats) =
+                CategorizeConsequencesByInjectPosition(pendingConsequences);
             resultBeats = MergeBeats(startConsequenceBeats, narrativeBeats, endConsequenceBeats);
 
             var newProgress = new PlayerShiftProgress
@@ -100,7 +99,6 @@ public class NarrativeService(IUnitOfWork unitOfWork) : INarrativeService
             resultBeats = savedBeat != null
                 ? BuildResumeBeats(savedBeat, narrativeBeats)
                 : narrativeBeats;
-            resultBeats = MergeBeats(startConsequenceBeats, resultBeats, endConsequenceBeats);
         }
 
         var narrativeFlowDto = new NarrativeFlowDto

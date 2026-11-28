@@ -1,6 +1,7 @@
 // Load environment variables from root .env file into System.Environment
 using Hangfire;
 using Hangfire.PostgreSql;
+using LoopGame.Application.BackgroundJobs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -85,6 +86,15 @@ builder.Services.AddUnifiedApiErrors();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+RecurringJob.AddOrUpdate<AssessmentOutboxDispatcher>(
+    "assessment-outbox-dispatch",
+    dispatcher => dispatcher.DispatchAsync(CancellationToken.None),
+    Cron.Minutely);
+RecurringJob.AddOrUpdate<NarrativeOutboxDispatcher>(
+    "narrative-outbox-dispatch",
+    dispatcher => dispatcher.DispatchAsync(CancellationToken.None),
+    Cron.Minutely);
 
 if (app.Environment.IsDevelopment())
 {

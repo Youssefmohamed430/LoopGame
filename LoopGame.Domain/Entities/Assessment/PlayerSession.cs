@@ -16,6 +16,8 @@ public class PlayerSession
     public DateTime? LastActivityAt { get; set; }
 
     public DateTime? EndedAt { get; set; }
+    public DateTime? PausedAt { get; set; }
+    public long AccumulatedActiveSeconds { get; set; }
 
     public bool IsPaused { get; set; } = false;
 

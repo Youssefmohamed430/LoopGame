@@ -20,11 +20,22 @@ public class PracticeAttempt
     public DateTime   SubmittedAt    { get; set; } = DateTime.UtcNow;
     public int AttemptNumber { get; set; }
     public Guid? SessionId { get; set; }
-    public Guid? ShiftId { get; set; }
+    public int TaskVersionId { get; set; }
     public bool IsCorrect { get; set; }
     public bool? IsFirstAttemptCorrect { get; set; }
+    public string ErrorType { get; set; } = "Unknown";
+    public string LearningCategory { get; set; } = "Unknown";
+    public int TaxonomyVersion { get; set; } = 1;
+    public string ClassificationSource { get; set; } = "RuleBased";
+    public decimal ClassificationConfidence { get; set; }
+    public bool IsClassificationConfirmed { get; set; }
+    public string ClassificationExplanation { get; set; } = string.Empty;
+    public DateTime ClassifiedAt { get; set; } = DateTime.UtcNow;
+    public Guid? IdempotencyKey { get; set; }
 
     // Navigation
     public Player.Player  Player { get; set; } = null!;
     public PracticeTask   Task   { get; set; } = null!;
+    public PracticeTaskVersion TaskVersion { get; set; } = null!;
+    public PlayerSession? Session { get; set; }
 }

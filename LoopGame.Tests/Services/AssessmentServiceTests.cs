@@ -45,6 +45,9 @@ public class AssessmentServiceTests : IDisposable
 
         _uow.Setup(u => u.SaveAsync(It.IsAny<CancellationToken>()))
             .Returns((CancellationToken ct) => _db.SaveChangesAsync(ct));
+        _uow.Setup(u => u.BeginTransactionAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _uow.Setup(u => u.CommitAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        _uow.Setup(u => u.RollbackAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         _assessmentService = new AssessmentService(_uow.Object, NullLogger<AssessmentService>.Instance);
     }
@@ -82,6 +85,7 @@ public class AssessmentServiceTests : IDisposable
             EventType = AssessmentWeights.EventTypes.PracticeAttempt,
             ConceptTag = ConceptTag,
             Tier = nameof(ChoiceTier.Ideal),
+            ShiftId = ShiftId,
             RecordedAt = DateTime.UtcNow
         });
 
@@ -92,6 +96,7 @@ public class AssessmentServiceTests : IDisposable
             EventType = AssessmentWeights.EventTypes.GateCleared,
             ConceptTag = ConceptTag, // Historical tag test
             Tier = null,
+            ShiftId = ShiftId,
             RecordedAt = DateTime.UtcNow
         });
 
@@ -126,6 +131,7 @@ public class AssessmentServiceTests : IDisposable
             EventType = AssessmentWeights.EventTypes.PracticeAttempt,
             ConceptTag = ConceptTag,
             Tier = nameof(ChoiceTier.Acceptable),
+            ShiftId = ShiftId,
             RecordedAt = DateTime.UtcNow
         });
 
@@ -136,6 +142,7 @@ public class AssessmentServiceTests : IDisposable
             EventType = AssessmentWeights.EventTypes.GateCleared,
             ConceptTag = ConceptTag,
             Tier = null,
+            ShiftId = ShiftId,
             RecordedAt = DateTime.UtcNow
         });
 
@@ -167,6 +174,7 @@ public class AssessmentServiceTests : IDisposable
             EventType = AssessmentWeights.EventTypes.GateCleared,
             ConceptTag = null,
             Tier = null,
+            ShiftId = ShiftId,
             RecordedAt = DateTime.UtcNow
         });
 
@@ -214,6 +222,7 @@ public class AssessmentServiceTests : IDisposable
             ShiftNumber = 1,
             Title = "Shift 1",
             ConceptTag = ConceptTag,
+            NumberOfTasks = 1,
             PracticeTasks = [task]
         };
 
@@ -236,12 +245,23 @@ public class AssessmentServiceTests : IDisposable
             .Returns(new BaseRepository<PracticeTask>(_db));
         _uow.Setup(u => u.GetRepository<PracticeAttempt>())
             .Returns(new BaseRepository<PracticeAttempt>(_db));
+        _uow.Setup(u => u.GetRepository<PracticeTaskVersion>())
+            .Returns(new BaseRepository<PracticeTaskVersion>(_db));
         _uow.Setup(u => u.GetRepository<PlayerShiftProgress>())
             .Returns(new BaseRepository<PlayerShiftProgress>(_db));
 
         _db.Shifts.Add(shift);
         _db.Players.Add(player);
         _db.PracticeTasks.Add(task);
+        _db.PracticeTaskVersions.Add(new PracticeTaskVersion
+        {
+            TaskId = task.TaskId, VersionNumber = 1, Title = task.Title,
+            Description = task.Description, ConceptTag = task.ConceptTag,
+            Difficulty = task.Difficulty, MaxAttempts = task.MaxAttempts,
+            EgpReward = task.EgpReward,
+            TestCasesJson = "[{\"TestCaseId\":1,\"TestInput\":\"in\",\"ExpectedOutput\":\"out\",\"IsHidden\":false,\"Description\":null}]",
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
 
         var practiceService = new PracticeService(
@@ -297,6 +317,7 @@ public class AssessmentServiceTests : IDisposable
             ShiftNumber = 1,
             Title = "Shift 1",
             ConceptTag = ConceptTag,
+            NumberOfTasks = 1,
             PracticeTasks = [task]
         };
 
@@ -321,12 +342,23 @@ public class AssessmentServiceTests : IDisposable
             .Returns(new BaseRepository<PracticeTask>(_db));
         _uow.Setup(u => u.GetRepository<PracticeAttempt>())
             .Returns(new BaseRepository<PracticeAttempt>(_db));
+        _uow.Setup(u => u.GetRepository<PracticeTaskVersion>())
+            .Returns(new BaseRepository<PracticeTaskVersion>(_db));
         _uow.Setup(u => u.GetRepository<PlayerShiftProgress>())
             .Returns(new BaseRepository<PlayerShiftProgress>(_db));
 
         _db.Shifts.Add(shift);
         _db.Players.Add(player);
         _db.PracticeTasks.Add(task);
+        _db.PracticeTaskVersions.Add(new PracticeTaskVersion
+        {
+            TaskId = task.TaskId, VersionNumber = 1, Title = task.Title,
+            Description = task.Description, ConceptTag = task.ConceptTag,
+            Difficulty = task.Difficulty, MaxAttempts = task.MaxAttempts,
+            EgpReward = task.EgpReward,
+            TestCasesJson = "[{\"TestCaseId\":1,\"TestInput\":\"in\",\"ExpectedOutput\":\"out\",\"IsHidden\":false,\"Description\":null}]",
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
 
         var practiceService = new PracticeService(

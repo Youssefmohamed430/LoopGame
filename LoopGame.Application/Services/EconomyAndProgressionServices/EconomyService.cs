@@ -277,6 +277,9 @@ public class EconomyService(
 
     public async Task<Result<BalanceDto>> InitializePlayerEconomyAsync(int playerId, CancellationToken ct = default)
     {
+        if (!await _uow.GetRepository<Player>().FindAll(p => p.PlayerId == playerId).AnyAsync(ct))
+            return Result.Failure<BalanceDto>(EconomyErrors.PlayerNotFound);
+
         var existing = await _uow.GetRepository<PlayerEconomy>()
             .FindAll(e => e.PlayerId == playerId)
             .AnyAsync(ct);

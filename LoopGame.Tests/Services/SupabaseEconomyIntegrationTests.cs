@@ -7,6 +7,7 @@ using LoopGame.Domain.Entities.Economy;
 using LoopGame.Domain.Entities.Player;
 using LoopGame.Domain.Enums;
 using LoopGame.Infrastructure.Persistence;
+using LoopGame.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
@@ -19,6 +20,7 @@ public class SupabaseEconomyIntegrationTests : IAsyncLifetime
     private readonly string _connectionString;
     private int _testPlayerId;
     private int _testItemId;
+    private string _testItemKey = string.Empty;
 
     public SupabaseEconomyIntegrationTests()
     {
@@ -27,18 +29,9 @@ public class SupabaseEconomyIntegrationTests : IAsyncLifetime
 
     private static string LoadConnectionString()
     {
-        var envPath = Path.Combine(AppContext.BaseDirectory, "../../../../.env");
-        if (File.Exists(envPath))
-        {
-            foreach (var line in File.ReadAllLines(envPath))
-            {
-                if (line.StartsWith("ConnectionStrings__DefaultConnection="))
-                {
-                    return line["ConnectionStrings__DefaultConnection=".Length..].Trim().Trim('"');
-                }
-            }
-        }
-        return "Host=aws-1-eu-west-1.pooler.supabase.com;Database=postgres;Username=postgres.fijgkqlfgpkyfjwncqec;Password=LoopGame#0000;SSL Mode=Require;Trust Server Certificate=true";
+        return Environment.GetEnvironmentVariable("LOOPGAME_TEST_POSTGRES")
+            ?? throw new InvalidOperationException(
+                "Set LOOPGAME_TEST_POSTGRES to an isolated PostgreSQL test database before running integration tests.");
     }
 
     private AppDbContext CreateDbContext()
@@ -53,32 +46,33 @@ public class SupabaseEconomyIntegrationTests : IAsyncLifetime
     {
         using var db = CreateDbContext();
 
-        // Find an existing player in Supabase
-        var player = await db.Players.FirstOrDefaultAsync();
-        if (player == null)
-            throw new InvalidOperationException("No existing player found in Supabase to run integration tests against.");
-
-        _testPlayerId = player.PlayerId;
-
-        // Clean any existing test economy data for this player
-        await CleanPlayerDataAsync(db, _testPlayerId);
-
-        // Seed a test shop item
-        var existingItem = await db.ShopItems.FirstOrDefaultAsync(i => i.ItemKey == "test_plant");
-        if (existingItem == null)
+        var suffix = Guid.NewGuid().ToString("N");
+        var username = $"integration-{suffix}";
+        var user = new ApplicationUser
         {
-            existingItem = new ShopItem
-            {
-                ItemKey = "test_plant",
-                DisplayName = "Test Desk Plant",
-                Category = "desk_item",
-                Price = 150m,
-                IsAvailable = true
-            };
-            db.ShopItems.Add(existingItem);
-            await db.SaveChangesAsync();
-        }
-        _testItemId = existingItem.ItemId;
+            UserName = username,
+            NormalizedUserName = username.ToUpperInvariant(),
+            Email = $"{username}@example.invalid",
+            NormalizedEmail = $"{username}@example.invalid".ToUpperInvariant(),
+            EmailConfirmed = true
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        _testPlayerId = user.Id;
+        db.Players.Add(new Player { PlayerId = _testPlayerId, PlayerName = username });
+
+        _testItemKey = $"test_plant_{suffix}";
+        var item = new ShopItem
+        {
+            ItemKey = _testItemKey,
+            DisplayName = "Integration Test Desk Plant",
+            Category = "desk_item",
+            Price = 150m,
+            IsAvailable = true
+        };
+        db.ShopItems.Add(item);
+        await db.SaveChangesAsync();
+        _testItemId = item.ItemId;
 
         // Seed fresh PlayerEconomy for test player
         var economy = new PlayerEconomy(_testPlayerId);
@@ -90,9 +84,18 @@ public class SupabaseEconomyIntegrationTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         using var db = CreateDbContext();
-        await CleanPlayerDataAsync(db, _testPlayerId);
+        if (_testPlayerId > 0)
+        {
+            await CleanPlayerDataAsync(db, _testPlayerId);
+            var player = await db.Players.IgnoreQueryFilters().SingleOrDefaultAsync(p => p.PlayerId == _testPlayerId);
+            if (player is not null) db.Players.Remove(player);
+            var user = await db.Users.IgnoreQueryFilters().SingleOrDefaultAsync(u => u.Id == _testPlayerId);
+            if (user is not null) db.Users.Remove(user);
+        }
 
-        var item = await db.ShopItems.FirstOrDefaultAsync(i => i.ItemKey == "test_plant");
+        var item = string.IsNullOrEmpty(_testItemKey)
+            ? null
+            : await db.ShopItems.FirstOrDefaultAsync(i => i.ItemKey == _testItemKey);
         if (item != null)
         {
             db.ShopItems.Remove(item);

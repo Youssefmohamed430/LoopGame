@@ -42,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<IPracticeAttemptService, PracticeAttemptService>();
         services.AddScoped<IProgressionService, ProgressionService>();
         services.AddScoped<IPracticeService, PracticeService>();
+        services.AddScoped<ErrorClassificationService>();
         services.AddScoped<IScenarioGeneratorService, ScenarioGeneratorService>();
         services.AddScoped<IFileStorageService, SupabaseS3StorageService>();
         services.AddScoped<IFileContentReaderService, FileContentReaderService>();
@@ -82,14 +83,16 @@ public static class DependencyInjection
         services.AddScoped<IAdminService, AdminService>();
 
         // ── Event Publishing Layer ────────────────────────────────────────────
-        services.AddScoped<IEventPublisher, InProcessEventPublisher>();
-        services.AddScoped<IEventHandler, AssessmentEventHandler>();
+        services.AddScoped<IEventPublisher, OutboxEventPublisher>();
+        services.AddScoped<ISessionService, SessionService>();
         services.AddScoped<IEventHandler, SideTaskGenerationEventHandler>();
 
         // ── Assessment Layer ───────────────────────────────────────────────────
         services.AddScoped<IAssessmentService, AssessmentService>();
         services.AddScoped<IAssessmentJobScheduler, AssessmentJobScheduler>();
         services.AddScoped<AssessmentJobs>();
+        services.AddScoped<AssessmentOutboxDispatcher>();
+        services.AddScoped<NarrativeOutboxDispatcher>();
         services.AddScoped<SideTaskGenerationJobs>();
 
         services.AddSingleton<IAmazonS3>(sp =>

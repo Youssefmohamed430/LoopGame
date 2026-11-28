@@ -8,6 +8,7 @@ public class PlayerSessionConfiguration : IEntityTypeConfiguration<PlayerSession
         builder.ToTable("PlayerSessions");
 
         builder.HasKey(ps => ps.Id);
+        builder.HasAlternateKey(ps => new { ps.Id, ps.PlayerId });
 
         builder.HasOne(ps => ps.Player)
             .WithMany(p => p.Sessions)

@@ -22,6 +22,10 @@ public class AssessmentService(
         if (!AssessmentWeights.EventTypes.All.Contains(dto.EventType))
             return Result.Failure(AssessmentErrors.InvalidEventType);
 
+        if (dto.EventKey.HasValue && await _uow.GetRepository<AssessmentEvent>()
+                .FindAll(e => e.EventKey == dto.EventKey).AnyAsync(ct))
+            return Result.Success();
+
         var entity = dto.Adapt<AssessmentEvent>();
 
         await _uow.GetRepository<AssessmentEvent>().AddAsync(entity);
@@ -52,10 +56,10 @@ public class AssessmentService(
         if (shift is null)
             return Result.Failure(AssessmentErrors.ShiftNotFound);
 
-        // Fetch all events for this player (across all shifts — events aren't shift-scoped,
-        // but we snapshot per shift using PracticeTask.ShiftId / StoryBeat.ShiftId associations).
+        // Only use evidence explicitly attributed to this shift. Legacy unscoped events
+        // cannot be safely assigned to a shift and are excluded from shift snapshots.
         var events = await _uow.GetRepository<AssessmentEvent>()
-            .FindAll(e => e.PlayerId == playerId)
+            .FindAll(e => e.PlayerId == playerId && e.ShiftId == shiftId)
             .OrderBy(e => e.RecordedAt)
             .ToListAsync(ct);
 
@@ -67,7 +71,9 @@ public class AssessmentService(
             .Where(e => e.ConceptTag.HasValue && !IsProgressionEvent(e.EventType));
 
         // Group genuine learning evidence by concept tag
-        var conceptGroups = genuineEvidenceEvents.GroupBy(e => e.ConceptTag!.Value);
+        var conceptGroups = genuineEvidenceEvents
+            .Where(e => GetEventWeight(e) != 0)
+            .GroupBy(e => e.ConceptTag!.Value);
 
         var now = DateTime.UtcNow;
         var snapshotRepo = _uow.GetRepository<ConceptMasterySnapshot>();

@@ -24,6 +24,7 @@ public class AppDbContext
     public DbSet<Choice>           Choices        => Set<Choice>();
     public DbSet<Consequence>      Consequences   => Set<Consequence>();
     public DbSet<PracticeTask>     PracticeTasks  => Set<PracticeTask>();
+    public DbSet<PracticeTaskVersion> PracticeTaskVersions => Set<PracticeTaskVersion>();
     public DbSet<TestCase>         TestCases      => Set<TestCase>();
     public DbSet<SideTaskTemplate> SideTaskTemplates => Set<SideTaskTemplate>();
     public DbSet<SheetFile>        SheetFiles     => Set<SheetFile>();
@@ -51,6 +52,9 @@ public class AppDbContext
     public DbSet<AssessmentEvent>        AssessmentEvents       => Set<AssessmentEvent>();
     public DbSet<ConceptMasterySnapshot> ConceptMasterySnapshots => Set<ConceptMasterySnapshot>();
     public DbSet<PlayerSession> PlayerSessions => Set<PlayerSession>();
+    public DbSet<TaskTransitionEvent> TaskTransitionEvents => Set<TaskTransitionEvent>();
+    public DbSet<AssessmentOutboxMessage> AssessmentOutboxMessages => Set<AssessmentOutboxMessage>();
+    public DbSet<NarrativeOutboxMessage> NarrativeOutboxMessages => Set<NarrativeOutboxMessage>();
 
     // ── AI Pipeline & Audit ──────────────────────────────────────
     public DbSet<AiGenerationLog>        AiGenerationLogs        => Set<AiGenerationLog>();

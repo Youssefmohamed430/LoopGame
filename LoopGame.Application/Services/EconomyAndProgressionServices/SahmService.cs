@@ -47,9 +47,11 @@ public class SahmService(
 
         subscription.HintsUsedToday++;
 
-        await _uow.SaveAsync(ct); // single save for this use case
+        var currentShiftId = await _uow.GetRepository<Player>().FindAll(p => p.PlayerId == playerId)
+            .Select(p => p.CurrentShiftId)
+            .FirstOrDefaultAsync(ct);
 
-        // Telemetry: fire-and-forget, after persistence, outside any money transaction.
+        // Outbox persistence saves the hint counter and telemetry atomically.
         _eventPublisher.Publish(new GameEventDto(
             playerId,
             EventType: AssessmentWeights.EventTypes.HintRequest,
@@ -59,7 +61,10 @@ public class SahmService(
             {
                 concept  = request.ConceptTag,
                 hintLevel = (int)MapHintLevel(subscription.Tier)
-            })));
+            }),
+            ShiftId: currentShiftId));
+
+        await _uow.SaveAsync(ct);
 
         var resetsAtUtc = DateTime.UtcNow.Date.AddDays(1); // next midnight UTC
 

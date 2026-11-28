@@ -6,6 +6,7 @@ public class ConceptMasterySnapshotConfiguration : IEntityTypeConfiguration<Conc
     {
         builder.ToTable("ConceptMasterySnapshot");
         builder.HasKey(s => s.SnapshotId);
+        builder.HasIndex(s => new { s.PlayerId, s.ShiftId, s.ConceptTag }).IsUnique();
 
         builder.Property(s => s.ConceptTag)
                .HasColumnType("varchar(50)")

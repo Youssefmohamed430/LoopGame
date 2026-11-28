@@ -2,6 +2,7 @@
 
 public class TaskTransitionEvent
 {
+    public long TaskTransitionEventId { get; set; }
     public int PlayerId { get; set; }
 
     public Guid SessionId { get; set; }
@@ -13,7 +14,7 @@ public class TaskTransitionEvent
     public DateTime RecordedAt { get; set; }
 
     // Navigation 
-    public PlayerSession? session { get; set; }
+    public PlayerSession? Session { get; set; }
     public PracticeTask? FromTask { get; set; }
     public PracticeTask? ToTask { get; set; }
     public Player.Player? player { get; set; }

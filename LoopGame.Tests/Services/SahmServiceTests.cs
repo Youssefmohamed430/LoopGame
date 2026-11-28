@@ -28,6 +28,8 @@ public class SahmServiceTests : IDisposable
 
         _uow.Setup(u => u.GetRepository<SahmSubscription>())
             .Returns(new BaseRepository<SahmSubscription>(_db));
+        _uow.Setup(u => u.GetRepository<Player>())
+            .Returns(new BaseRepository<Player>(_db));
 
         _uow.Setup(u => u.SaveAsync(It.IsAny<CancellationToken>()))
             .Returns((CancellationToken ct) => _db.SaveChangesAsync(ct));
